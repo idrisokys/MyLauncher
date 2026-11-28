@@ -681,7 +681,6 @@ open class FilesActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         if (pickMulti) b.addView(NoticeIcon(this, true).apply { contentDescription = "Seç"; setOnClickListener { finishPick(sel.toList()) } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
-        b.addView(NoticeIcon(this, false).apply { contentDescription = "İptal"; setOnClickListener { setResult(RESULT_CANCELED); finish() } }, dp(40), dp(40))
         return b
     }
 

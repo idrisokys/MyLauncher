@@ -46,7 +46,7 @@ open class GalleryActivity : Activity() {
     private val bg = 0xFF121212.toInt(); private val bar = 0xFF092C29.toInt(); private val accent = 0xFF4FA3F0.toInt()
     private lateinit var titleV: TextView
     private lateinit var selAllV: ImageView; private lateinit var moveV: ImageView; private lateinit var trashV: ImageView; private lateinit var penV: ImageView
-    private lateinit var okV: View; private lateinit var cancelV: View
+    private lateinit var okV: View
     private var pickReq = false; private var pickMulti = false; private var pickType = ""
     private lateinit var gv: GridView; private lateinit var emptyV: TextView
     private var gridAd: BaseAdapter? = null
@@ -82,7 +82,7 @@ open class GalleryActivity : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         Thread { Native.thumbTrim(thumbDir, THUMB_CACHE_MAX) }.apply { isDaemon = true }.start()   // eski küçük resimleri buda
-        window.statusBarColor = Color.BLACK; window.navigationBarColor = bg
+        window.statusBarColor = Color.BLACK; window.navigationBarColor = bar
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val tb = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(bar); setPadding(dp(12), 0, dp(6), 0) }
         titleV = tv("Galerim", 21f, Color.WHITE).apply { typeface = Fonts.bold(context); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
@@ -96,10 +96,8 @@ open class GalleryActivity : Activity() {
         penV = ib(Icons.rename(), "Seç", View.VISIBLE) { setSelMode(!selMode) }
         tb.addView(titleV, LinearLayout.LayoutParams(0, -2, 1f))
         okV = NoticeIcon(this, true).apply { visibility = View.GONE; contentDescription = "Seç"; setOnClickListener { finishPick(sel.toList()) } }
-        cancelV = NoticeIcon(this, false).apply { visibility = View.GONE; contentDescription = "İptal"; setOnClickListener { setResult(RESULT_CANCELED); finish() } }
         for (b in listOf(selAllV, moveV, trashV, penV)) tb.addView(b, LinearLayout.LayoutParams(dp(44), dp(44)))
         tb.addView(okV, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
-        tb.addView(cancelV, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
 
         gv = GridView(this).apply {
             numColumns = 3; horizontalSpacing = dp(2); verticalSpacing = dp(2)
@@ -147,7 +145,7 @@ open class GalleryActivity : Activity() {
         }
         val body = FrameLayout(this)
         body.addView(gv, FrameLayout.LayoutParams(-1, -1)); body.addView(emptyV, FrameLayout.LayoutParams(-1, -1))
-        col.addView(tb, -1, dp(54)); col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f)); col.addView(tb, -1, dp(54))   // üst çubuk altta
         setContentView(col)
         initPick(intent)
         updateChrome(); updateEmpty()
@@ -255,7 +253,6 @@ open class GalleryActivity : Activity() {
             selAllV.visibility = if (pickMulti) View.VISIBLE else View.GONE
             moveV.visibility = View.GONE; trashV.visibility = View.GONE; penV.visibility = View.GONE
             okV.visibility = if (pickMulti) View.VISIBLE else View.GONE
-            cancelV.visibility = View.VISIBLE
             return
         }
         titleV.text = if (selMode) "${sel.size} seçili" else "Galerim"

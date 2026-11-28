@@ -521,16 +521,19 @@ open class GalleryActivity : Activity() {
         } catch (e: Exception) { Notice.show(this, "Paylaşılamadı", false) }
     }
 
-    /** Resmi Google Lens'e yükler (arka planda) ve sonuç sayfasını tarayıcıda açar. */
+    /**
+     * Resmi Google Lens'e TARAYICININ kendisi yükler: uygulama 127.0.0.1'de küçük bir sayfa sunar,
+     * sayfa resmi forma koyup Google'a POST eder (çerez/oturum tarayıcıda kalır, sonuç sayfası geçerli olur).
+     */
     private fun lensSearch(f: File) {
         Thread {
-            var url: String? = null
+            var server: java.net.ServerSocket? = null
             try {
                 val bmp = run {
                     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     android.graphics.BitmapFactory.decodeFile(f.path, o)
                     var ss = 1
-                    while (maxOf(o.outWidth, o.outHeight) / ss > 1600) ss *= 2
+                    while (maxOf(o.outWidth, o.outHeight) / ss > 1200) ss *= 2
                     var b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = ss }) ?: throw Exception("decode")
                     val deg = try {
                         when (android.media.ExifInterface(f.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
@@ -541,40 +544,44 @@ open class GalleryActivity : Activity() {
                     b
                 }
                 val bos = java.io.ByteArrayOutputStream()
-                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bos)
-                val jpg = bos.toByteArray()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos)
+                val b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
                 val st = System.currentTimeMillis()
-                val targets = listOf(
-                    "https://lens.google.com/v3/upload?hl=tr&re=df&st=$st&ep=gsbubb",
-                    "https://www.google.com/searchbyimage/upload",
-                    "https://lens.google.com/upload?hl=tr&ep=ccm&s=&st=$st"
-                )
-                for (t in targets) {
-                    try {
-                        val bd = "----myl" + st
-                        val c = java.net.URL(t).openConnection() as java.net.HttpURLConnection
-                        c.instanceFollowRedirects = false; c.requestMethod = "POST"; c.doOutput = true
-                        c.connectTimeout = 15000; c.readTimeout = 20000
-                        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$bd")
-                        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
-                        c.outputStream.use { os ->
-                            os.write(("--$bd\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").toByteArray())
-                            os.write(jpg)
-                            os.write("\r\n--$bd--\r\n".toByteArray())
-                        }
-                        val code = c.responseCode
-                        val loc = c.getHeaderField("Location")
-                        c.disconnect()
-                        if (code in 300..399 && loc != null) { url = java.net.URL(java.net.URL(t), loc).toString(); break }
-                    } catch (e: Exception) {}
+                val action = "https://lens.google.com/v3/upload?hl=tr&re=df&st=$st&ep=gsbubb"
+                val html = "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'></head>" +
+                    "<body style='font-family:sans-serif;text-align:center;padding-top:30vh;color:#555'>Google Lens açılıyor…" +
+                    "<form id=f method=post enctype='multipart/form-data' action='$action'><input type=file name=encoded_image id=i></form>" +
+                    "<script>var b=atob('$b64');var a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);" +
+                    "var dt=new DataTransfer();dt.items.add(new File([a],'image.jpg',{type:'image/jpeg'}));" +
+                    "document.getElementById('i').files=dt.files;document.getElementById('f').submit();</script></body></html>"
+                val body = html.toByteArray(Charsets.UTF_8)
+                val srv = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")); server = srv
+                srv.soTimeout = 60000
+                val port = srv.localPort
+                runOnUiThread {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port/")).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                    catch (e: Exception) { Notice.show(this, "Tarayıcı açılamadı", false) }
                 }
-            } catch (e: Exception) {}
-            runOnUiThread {
-                val u = url
-                if (u == null) { Notice.show(this, "Lens açılamadı", false); return@runOnUiThread }
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE)) }
-                catch (e: Exception) { Notice.show(this, "Tarayıcı açılamadı", false) }
-            }
+                var served = false
+                while (!served) {
+                    val c = srv.accept()
+                    try {
+                        c.soTimeout = 5000
+                        val rd = java.io.BufferedReader(java.io.InputStreamReader(c.getInputStream()))
+                        val line = rd.readLine() ?: ""
+                        while (true) { val h = rd.readLine() ?: break; if (h.isEmpty()) break }
+                        val ok = line.startsWith("GET / ")
+                        val os = c.getOutputStream()
+                        if (ok) {
+                            os.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+                            os.write(body); served = true
+                        } else os.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                        os.flush()
+                    } catch (e: Exception) {} finally { try { c.close() } catch (e: Exception) {} }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Notice.show(this, "Lens açılamadı", false) }
+            } finally { try { server?.close() } catch (e: Exception) {} }
         }.start()
     }
 

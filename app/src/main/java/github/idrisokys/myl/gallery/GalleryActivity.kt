@@ -547,10 +547,10 @@ open class GalleryActivity : Activity() {
                 bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos)
                 val b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
                 val st = System.currentTimeMillis()
-                val action = "https://lens.google.com/v3/upload?hl=tr&re=df&st=$st&ep=gsbubb"
-                val html = "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'></head>" +
+                val action = "https://www.google.com/searchbyimage/upload"
+                val html = "<!doctype html><html><head><meta charset=utf-8><meta name=referrer content=no-referrer><meta name=viewport content='width=device-width,initial-scale=1'></head>" +
                     "<body style='font-family:sans-serif;text-align:center;padding-top:30vh;color:#555'>Google Lens açılıyor…" +
-                    "<form id=f method=post enctype='multipart/form-data' action='$action'><input type=file name=encoded_image id=i></form>" +
+                    "<form id=f method=post enctype='multipart/form-data' action='$action'><input type=file name=encoded_image id=i><input type=hidden name=image_content value=''></form>" +
                     "<script>var b=atob('$b64');var a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);" +
                     "var dt=new DataTransfer();dt.items.add(new File([a],'image.jpg',{type:'image/jpeg'}));" +
                     "document.getElementById('i').files=dt.files;document.getElementById('f').submit();</script></body></html>"

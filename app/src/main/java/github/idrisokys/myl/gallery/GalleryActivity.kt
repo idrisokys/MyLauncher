@@ -521,6 +521,63 @@ open class GalleryActivity : Activity() {
         } catch (e: Exception) { Notice.show(this, "Paylaşılamadı", false) }
     }
 
+    /** Resmi Google Lens'e yükler (arka planda) ve sonuç sayfasını tarayıcıda açar. */
+    private fun lensSearch(f: File) {
+        Thread {
+            var url: String? = null
+            try {
+                val bmp = run {
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(f.path, o)
+                    var ss = 1
+                    while (maxOf(o.outWidth, o.outHeight) / ss > 1600) ss *= 2
+                    var b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = ss }) ?: throw Exception("decode")
+                    val deg = try {
+                        when (android.media.ExifInterface(f.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                            6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+                        }
+                    } catch (e: Exception) { 0f }
+                    if (deg != 0f) b = android.graphics.Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(deg) }, true)
+                    b
+                }
+                val bos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bos)
+                val jpg = bos.toByteArray()
+                val st = System.currentTimeMillis()
+                val targets = listOf(
+                    "https://lens.google.com/v3/upload?hl=tr&re=df&st=$st&ep=gsbubb",
+                    "https://www.google.com/searchbyimage/upload",
+                    "https://lens.google.com/upload?hl=tr&ep=ccm&s=&st=$st"
+                )
+                for (t in targets) {
+                    try {
+                        val bd = "----myl" + st
+                        val c = java.net.URL(t).openConnection() as java.net.HttpURLConnection
+                        c.instanceFollowRedirects = false; c.requestMethod = "POST"; c.doOutput = true
+                        c.connectTimeout = 15000; c.readTimeout = 20000
+                        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$bd")
+                        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+                        c.outputStream.use { os ->
+                            os.write(("--$bd\r\nContent-Disposition: form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").toByteArray())
+                            os.write(jpg)
+                            os.write("\r\n--$bd--\r\n".toByteArray())
+                        }
+                        val code = c.responseCode
+                        val loc = c.getHeaderField("Location")
+                        c.disconnect()
+                        if (code in 300..399 && loc != null) { url = java.net.URL(java.net.URL(t), loc).toString(); break }
+                    } catch (e: Exception) {}
+                }
+            } catch (e: Exception) {}
+            runOnUiThread {
+                val u = url
+                if (u == null) { Notice.show(this, "Lens açılamadı", false); return@runOnUiThread }
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                catch (e: Exception) { Notice.show(this, "Tarayıcı açılamadı", false) }
+            }
+        }.start()
+    }
+
     private fun iconBtn(ic: Drawable, desc: String, rot: Float, click: () -> Unit): ImageView =
         ImageView(this).apply {
             setImageDrawable(ic); setColorFilter(Color.WHITE); rotation = rot; contentDescription = desc
@@ -661,8 +718,7 @@ open class GalleryActivity : Activity() {
         val pager = ViewPager(this@GalleryActivity)
         val nameV = tv("", 16f, Color.WHITE).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; typeface = Fonts.bold(context) }
         val countV = tv("", 12f, 0xFFAAAAAA.toInt())
-        val prevB = iconBtn(Icons.chevron(), "Önceki", 180f) { go(-1) }
-        val nextB = iconBtn(Icons.chevron(), "Sonraki", 0f) { go(1) }
+        val lensB = iconBtn(Icons.lens(), "Google Lens", 0f) { if (data.isNotEmpty()) lensSearch(data[cur]) }
         val editB = iconBtn(Icons.magic(), "Düzenle", 0f) { if (data.isNotEmpty()) editFile(data[cur]) }
 
         val adapter = object : PagerAdapter() {
@@ -689,8 +745,7 @@ open class GalleryActivity : Activity() {
             if (data.isEmpty()) return
             nameV.text = data[cur].name
             countV.text = "${cur + 1} / ${data.size}"
-            prevB.alpha = if (cur > 0) 1f else 0.3f
-            nextB.alpha = if (cur < data.size - 1) 1f else 0.3f
+            lensB.visibility = if (isVid(data[cur])) View.GONE else View.VISIBLE
             editB.visibility = if (data[cur].extension.lowercase() in EDITABLE) View.VISIBLE else View.GONE   // video / gif / svg düzenlenmez
         }
 
@@ -717,8 +772,7 @@ open class GalleryActivity : Activity() {
             val col = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
             col.addView(nameV); col.addView(countV)
             top.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            top.addView(prevB, LinearLayout.LayoutParams(dp(44), dp(44)))
-            top.addView(nextB, LinearLayout.LayoutParams(dp(44), dp(44)))
+            top.addView(lensB, LinearLayout.LayoutParams(dp(44), dp(44)))
             top.addView(editB, LinearLayout.LayoutParams(dp(44), dp(44)))   // Paylaş'ın hemen solunda
             top.addView(iconBtn(Icons.share(), "Paylaş", 0f) { if (data.isNotEmpty()) shareOne(data[cur]) }, LinearLayout.LayoutParams(dp(44), dp(44)))
             val rootV = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }

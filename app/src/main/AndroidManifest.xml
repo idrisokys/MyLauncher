@@ -40,10 +40,6 @@
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -51,8 +47,6 @@
             <intent-filter>
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
             </intent-filter>
-            <!-- Uygulamalar / Galerim / Dosyalarım / Notlarım: MyL simgesine basılı tutunca çıkan kısayollar -->
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- Notlarım (eski adıyla LinkCepte). Artık ana ekranda uygulama olarak görünmez (LAUNCHER girişi yok);
              edit simgesine dokununca ya da MyL menüsündeki kısayoldan açılır. Kendi görevinde çalışır. -->
@@ -103,14 +97,21 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
-        <!-- Myl Lens tetikleyicisi (ayrı uygulama simgesi YOK): MyL menüsü ve Hızlı Ayarlar kutucuğu açar -->
+        <!-- MyL SİMGESİ: dokununca yalnızca Myl Lens çalışır (ekran görüntüsü -> Google Lens). Ana ekran (HOME) MainActivity'de kalır.
+             Basılı tutunca çıkan kısayollar da buradadır. -->
         <activity
             android:name=".lens.LensGrabActivity"
-            android:exported="false"
-            android:label="Myl Lens"
+            android:exported="true"
+            android:label="MyL"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/QsPerm" />
+            android:theme="@style/QsPerm">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
         <!-- Myl Lens ekran görüntüsü: MediaProjection/erişilebilirlik yok; MyL "dijital asistan" seçilince sistem ekranı verir -->
         <service
             android:name=".lens.LensVoiceService"

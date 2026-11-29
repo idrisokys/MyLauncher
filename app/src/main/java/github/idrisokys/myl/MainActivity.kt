@@ -201,23 +201,11 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         })
         handleIntent(intent)
-        if (savedInstanceState == null) promptDefaultIfNeeded(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         handleIntent(intent)
-        promptDefaultIfNeeded(intent)
-    }
-
-    /**
-     * MyL simgesine dokunulunca (LAUNCHER): varsayılan launcher DEĞİLSE seçim ekranını göster;
-     * varsayılan launcher İSE Myl Lens gibi çalış (ekran görüntüsü alıp Google Lens'e gönder).
-     * Ana ekran tuşu (HOME) bunu tetiklemez.
-     */
-    private fun promptDefaultIfNeeded(i: Intent?) {
-        if (i == null || !i.hasCategory(Intent.CATEGORY_LAUNCHER)) return
-        if (!isDefaultLauncher()) openDefaultLauncherSettings() else openLens()
     }
 
     override fun onResume() {
@@ -691,7 +679,8 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(50), dp(40)))
         }
 
-        // En üstte Uygulamalar; sonra bilgi simgesi ve diğerleri
+        // En üstte Varsayılan uygulamalar kısayolu (Ayarlar > Varsayılan uygulamalar); sonra Uygulamalar ve diğerleri
+        row("Varsayılan uygulamalar", R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
         row("Uygulamalar", R.drawable.ic_menu_apps) { openApps() }
 
         box.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
@@ -888,12 +877,7 @@ class MainActivity : Activity() {
 
     /** Uygulamalar bölümünü açar. */
     /** Uygulamalar bölümünü açar. */
-    /** Myl Lens: menü kapanınca ekran görüntüsünü sistemden alıp Google Lens'e gönderir (asistan olarak seçili olmalı). */
-    private fun openLens() {
-        try { startActivity(Intent(this, github.idrisokys.myl.lens.LensGrabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (e: Exception) { toast("Myl Lens açılamadı") }
-    }
-
+    /** Uygulamalar bölümünü açar. */
     private fun openApps() {
         try {
             startActivity(

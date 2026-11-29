@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Myl Lens: ekran görüntüsü alma (MediaProjection) ön plan servisi ister; erişilebilirlik izni GEREKMEZ -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -103,11 +105,31 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+        <!-- Ana ekranda "Myl Lens" uygulaması: dokununca ekran görüntüsü alıp Google Lens'e gönderir -->
+        <activity
+            android:name=".lens.LensGrabActivity"
+            android:exported="true"
+            android:label="Myl Lens"
+            android:icon="@mipmap/ic_lens"
+            android:roundIcon="@mipmap/ic_lens"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/QsPerm">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".lens.LensCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Paylaş menüsünde "Myl Lens": resmi Google Lens'e gönderir (arayüzsüz) -->
         <activity
             android:name=".LensShareActivity"
             android:exported="true"
             android:label="Myl Lens"
+            android:icon="@mipmap/ic_lens"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/ShareTheme">

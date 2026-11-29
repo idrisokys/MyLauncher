@@ -16,6 +16,13 @@ import java.io.InputStream
 object LensSearch {
     private val ui = Handler(Looper.getMainLooper())
 
+    /** Hazır bir bitmap'i (ör. ekran görüntüsü) gönderir; JPEG'e çevirme arka planda yapılır. */
+    fun startBitmap(ctx: Context, bmp: android.graphics.Bitmap) = start(ctx) {
+        val bo = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo)
+        ByteArrayInputStream(bo.toByteArray())
+    }
+
     /** [open] resmin akışını verir (dosya ya da content://). Arka planda çalışır; hata olursa kısa bildirim gösterir. */
     fun start(ctx: Context, open: () -> InputStream?) {
         val app = ctx.applicationContext

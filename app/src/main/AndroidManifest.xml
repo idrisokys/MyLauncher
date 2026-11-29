@@ -103,21 +103,14 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
-        <!-- Ana ekranda "Myl Lens" uygulaması: dokununca ekran görüntüsü alıp Google Lens'e gönderir -->
+        <!-- Myl Lens tetikleyicisi (ayrı uygulama simgesi YOK): MyL menüsü ve Hızlı Ayarlar kutucuğu açar -->
         <activity
             android:name=".lens.LensGrabActivity"
-            android:exported="true"
+            android:exported="false"
             android:label="Myl Lens"
-            android:icon="@mipmap/ic_lens"
-            android:roundIcon="@mipmap/ic_lens"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/QsPerm">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/QsPerm" />
         <!-- Myl Lens ekran görüntüsü: MediaProjection/erişilebilirlik yok; MyL "dijital asistan" seçilince sistem ekranı verir -->
         <service
             android:name=".lens.LensVoiceService"
@@ -138,17 +131,6 @@
             <intent-filter>
                 <action android:name="android.speech.RecognitionService" />
                 <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
-        <!-- Hızlı Ayarlar kutucuğu: düzenleme listesinden "Myl Lens"i ekle -->
-        <service
-            android:name=".lens.LensTileService"
-            android:exported="true"
-            android:label="Myl Lens"
-            android:icon="@drawable/ic_lens"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
         <!-- Paylaş menüsünde "Myl Lens": resmi Google Lens'e gönderir (arayüzsüz) -->

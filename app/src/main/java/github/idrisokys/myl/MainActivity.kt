@@ -210,11 +210,14 @@ class MainActivity : Activity() {
         promptDefaultIfNeeded(intent)
     }
 
-    /** Uygulama başka bir launcher'dan simgesiyle açıldıysa ve varsayılan değilse, seçim ekranını göster. */
+    /**
+     * MyL simgesine dokunulunca (LAUNCHER): varsayılan launcher DEĞİLSE seçim ekranını göster;
+     * varsayılan launcher İSE Myl Lens gibi çalış (ekran görüntüsü alıp Google Lens'e gönder).
+     * Ana ekran tuşu (HOME) bunu tetiklemez.
+     */
     private fun promptDefaultIfNeeded(i: Intent?) {
-        if (i != null && i.hasCategory(Intent.CATEGORY_LAUNCHER) && !isDefaultLauncher()) {
-            openDefaultLauncherSettings()
-        }
+        if (i == null || !i.hasCategory(Intent.CATEGORY_LAUNCHER)) return
+        if (!isDefaultLauncher()) openDefaultLauncherSettings() else openLens()
     }
 
     override fun onResume() {
@@ -885,6 +888,12 @@ class MainActivity : Activity() {
 
     /** Uygulamalar bölümünü açar. */
     /** Uygulamalar bölümünü açar. */
+    /** Myl Lens: menü kapanınca ekran görüntüsünü sistemden alıp Google Lens'e gönderir (asistan olarak seçili olmalı). */
+    private fun openLens() {
+        try { startActivity(Intent(this, github.idrisokys.myl.lens.LensGrabActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { toast("Myl Lens açılamadı") }
+    }
+
     private fun openApps() {
         try {
             startActivity(

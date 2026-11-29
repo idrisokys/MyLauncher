@@ -184,14 +184,31 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <!-- Galerim seçicisi: sistem listesi uygulama başına tek satır gösterdiği için listede Dosyalarım görünür;
-             Galerim, Dosyalarım seçicisinin altındaki "Galerim" düğmesinden açılır. -->
+        <!-- Galerim seçicisi: (1) Dosyalarım seçicisinin altındaki "Galerim" düğmesinden açılır; (2) sistemin "Fotoğraflar ve videolar"
+             foto seçicisi (PICK_IMAGES) ve eski PICK istekleri için seçenek olarak çıkar ("Her zaman" ile varsayılan yapılabilir). -->
         <activity
             android:name=".gallery.GalleryPickActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="Galerim"
             android:theme="@style/DeviceTheme"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.provider.action.PICK_IMAGES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.provider.action.PICK_IMAGES" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
         <!-- Uygulamalar: yüklü uygulamalar listesi. Kendi görevinde çalışır; ana ekranda uygulama olarak görünmez (MyL menüsündeki kısayoldan açılır). -->
         <activity
             android:name=".apps.AppsActivity"

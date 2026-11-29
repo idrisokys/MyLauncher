@@ -47,7 +47,7 @@ open class GalleryActivity : Activity() {
     private lateinit var titleV: TextView
     private lateinit var selAllV: ImageView; private lateinit var moveV: ImageView; private lateinit var trashV: ImageView; private lateinit var penV: ImageView
     private lateinit var okV: View
-    private var pickReq = false; private var pickMulti = false; private var pickType = ""
+    private var pickReq = false; private var pickMulti = false; private var pickType = ""; private var pickMax = Int.MAX_VALUE
     private lateinit var gv: GridView; private lateinit var emptyV: TextView
     private var gridAd: BaseAdapter? = null
     private val root: File = Environment.getExternalStorageDirectory()
@@ -225,8 +225,15 @@ open class GalleryActivity : Activity() {
 
     // ======================= DOSYA SEÇİCİ (sistem "Şuradan aç" listesinde Galerim olarak görünür) =======================
     private fun initPick(i: Intent?) {
-        if (i == null || (i.action != Intent.ACTION_GET_CONTENT && i.action != Intent.ACTION_OPEN_DOCUMENT)) return
-        pickReq = true; pickMulti = i.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false); selMode = pickMulti
+        val act = i?.action
+        // Sistem foto seçicisi (PICK_IMAGES), eski PICK, GET_CONTENT ve OPEN_DOCUMENT isteklerini karşılar
+        if (i == null || (act != Intent.ACTION_GET_CONTENT && act != Intent.ACTION_OPEN_DOCUMENT &&
+                    act != Intent.ACTION_PICK && act != "android.provider.action.PICK_IMAGES")) return
+        pickReq = true
+        val max = i.getIntExtra("android.provider.extra.PICK_IMAGES_MAX", 1)
+        pickMax = if (act == "android.provider.action.PICK_IMAGES") max.coerceAtLeast(1) else Int.MAX_VALUE
+        pickMulti = if (act == "android.provider.action.PICK_IMAGES") max > 1 else i.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+        selMode = pickMulti
         val t = (i.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.singleOrNull() ?: i.type ?: "").lowercase()
         pickType = if (t.startsWith("image/")) "image" else if (t.startsWith("video/")) "video" else ""
     }
@@ -234,7 +241,10 @@ open class GalleryActivity : Activity() {
     private fun pickTap(f: File) {
         val vid = f.extension.lowercase() in VID
         if ((pickType == "image" && vid) || (pickType == "video" && !vid)) { toast("Bu dosya türü seçilemez"); return }
-        if (pickMulti) { if (!sel.remove(f)) sel.add(f); selectionChanged() } else finishPick(listOf(f))
+        if (pickMulti) {
+            if (!sel.remove(f)) { if (sel.size >= pickMax) { toast("En fazla $pickMax seçilebilir"); return }; sel.add(f) }
+            selectionChanged()
+        } else finishPick(listOf(f))
     }
 
     private fun finishPick(files: List<File>) {

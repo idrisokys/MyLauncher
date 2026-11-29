@@ -163,10 +163,20 @@ open class GalleryActivity : Activity() {
      * aynı klasördeki resim/videolar kaydırılabilir. Gezgin kapanınca Galerim de kapanır ve Dosyalarım'a dönülür.
      */
     private fun openRequested(i: Intent?) {
-        val p = i?.getStringExtra(EXTRA_FILE) ?: return
-        i.removeExtra(EXTRA_FILE)
-        val f = File(p)
-        if (!f.isFile) { toast("Dosya bulunamadı"); return }
+        if (i == null) return
+        val p = i.getStringExtra(EXTRA_FILE)
+        // Kamera / başka uygulamalardan "Aç" (VIEW) ve kameranın son çekim önizlemesi (REVIEW) istekleri
+        val viewUri = if (p == null && (i.action == Intent.ACTION_VIEW || i.action == "com.android.camera.action.REVIEW")) i.data else null
+        if (p == null && viewUri == null) return
+        val f: File
+        if (p != null) {
+            i.removeExtra(EXTRA_FILE)
+            f = File(p)
+            if (!f.isFile) { toast("Dosya bulunamadı"); return }
+        } else {
+            i.data = null
+            f = resolveUri(viewUri!!) ?: run { toast("Dosya açılamadı"); if (!isFinishing) finish(); return }
+        }
         val sibs = (f.parentFile?.listFiles() ?: emptyArray<File>())
             .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase().let { e -> e in IMG || e in VID } }
             .map { it to it.lastModified() }.sortedByDescending { it.second }.map { it.first }.toMutableList()
@@ -176,6 +186,30 @@ open class GalleryActivity : Activity() {
             gridAd?.notifyDataSetChanged(); updateChrome(); updateEmpty()
             if (!isFinishing) finish()
         }
+    }
+
+    /** content:// / file:// adresini gerçek dosyaya çevirir; yol bulunamazsa önbelleğe kopyalar. */
+    private fun resolveUri(u: Uri): File? {
+        if (u.scheme == "file") return u.path?.let { File(it) }?.takeIf { it.isFile }
+        try {
+            contentResolver.query(u, arrayOf("_data"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { val p = c.getString(0); if (!p.isNullOrEmpty() && File(p).isFile) return File(p) }
+            }
+        } catch (e: Exception) {}
+        return try {
+            var name = "resim"
+            contentResolver.query(u, arrayOf("_display_name"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.let { name = it }
+            }
+            if (!name.contains('.')) {
+                val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(contentResolver.getType(u))
+                if (ext != null) name = "$name.$ext"
+            }
+            val dir = File(cacheDir, "view").apply { deleteRecursively(); mkdirs() }
+            val out = File(dir, name.replace('/', '_'))
+            contentResolver.openInputStream(u)?.use { ins -> out.outputStream().use { ins.copyTo(it) } } ?: return null
+            out
+        } catch (e: Exception) { null }
     }
 
     private fun hasPerm() = StoragePerm.has(this)

@@ -16,19 +16,13 @@ import github.idrisokys.myl.common.Notice
  * MediaProjection ve erişilebilirlik izni GEREKMEZ.
  */
 class LensGrabActivity : Activity() {
-    private var setup: FirstSetup? = null
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        super.onActivityResult(req, res, data)
-        setup?.onActivityResult(req)
-    }
+    private val setup by lazy { FirstSetup(this) { finish() } }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // MyL simgesinden ilk giriş: bir kereliğine varsayılan başlatıcı + asistan sorulur (onResume'da; bitince kapanır)
+        if (FirstSetup.pending(this)) return
         if (b != null) { finish(); return }
-        // MyL simgesinden ilk giriş: bir kereliğine varsayılan başlatıcı + asistan ayarı sorulur (bitince kapanır)
-        if (FirstSetup.pending(this)) { setup = FirstSetup(this) { finish() }; setup?.start(); return }
         if (LensVoiceService.inst == null) {
             // Henüz varsayılan asistan değil: tek seferlik ayar
             try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -43,5 +37,10 @@ class LensGrabActivity : Activity() {
             finish()
             @Suppress("DEPRECATION") overridePendingTransition(0, 0)
         }, 450)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (FirstSetup.pending(this)) setup.resume()
     }
 }

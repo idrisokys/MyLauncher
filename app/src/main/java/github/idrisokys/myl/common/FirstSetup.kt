@@ -13,26 +13,55 @@ import github.idrisokys.myl.lens.LensVoiceService
 
 /**
  * İlk açılışta BİR KEZ: önce "varsayılan başlatıcı", sonra "varsayılan asistan" ayarını sorar.
- * İlk giriş noktası hangisiyse (ana ekran ya da MyL simgesi) orada çalışır; işaret hemen konur, bir daha sorulmaz.
- * Başlatıcı rol isteğinin sonucu için çağıran etkinlik onActivityResult'ı buraya iletmelidir.
+ * Her adımın "soruldu" işareti ayrı tutulur; etkinlik onResume'da resume() çağırır. Başlatıcı seçimi sonrası etkinlik
+ * yeniden oluşturulsa bile kalan adım (asistan) bir sonraki onResume'da sorulur.
  */
 class FirstSetup(private val a: Activity, private val onDone: () -> Unit) {
     companion object {
         const val REQ_HOME = 7301
-        private const val KEY = "setup_done"
-        fun pending(c: Context) = !c.getSharedPreferences("myl", Context.MODE_PRIVATE).getBoolean(KEY, false)
+        private const val K_L = "setup_launcher_asked"
+        private const val K_A = "setup_assistant_asked"
+        private fun p(c: Context) = c.getSharedPreferences("myl", Context.MODE_PRIVATE)
+        fun pending(c: Context) = !p(c).getBoolean(K_L, false) || !p(c).getBoolean(K_A, false)
     }
 
-    fun start() {
-        a.getSharedPreferences("myl", Context.MODE_PRIVATE).edit().putBoolean(KEY, true).apply()   // bir kerelik: hemen işaretle
-        askLauncher()
+    private var showing = false
+
+    /** onResume'dan çağrılır: bekleyen adım varsa ve pencere açık değilse sıradaki soruyu gösterir. */
+    fun resume() {
+        if (showing || a.isFinishing || a.isDestroyed) return
+        next()
     }
 
-    /** Çağıranın onActivityResult'ından: başlatıcı isteği dönünce sıradaki adıma (asistan) geçer. */
-    fun onActivityResult(req: Int): Boolean {
-        if (req != REQ_HOME) return false
-        askAssistant()
-        return true
+    private fun mark(k: String) = p(a).edit().putBoolean(k, true).apply()
+
+    private fun next() {
+        if (!p(a).getBoolean(K_L, false)) {
+            mark(K_L)
+            if (isHome()) { next(); return }
+            dialog(
+                L("Varsayılan başlatıcı", "Default launcher"),
+                L("MyL'yi varsayılan başlatıcı (ana ekran) olarak ayarlamak ister misiniz?", "Set MyL as your default launcher (home screen)?"),
+                yes = { requestHome() }, no = { next() }
+            )
+            return
+        }
+        if (!p(a).getBoolean(K_A, false)) {
+            mark(K_A)
+            if (isAssistant()) { onDone(); return }
+            dialog(
+                L("Varsayılan asistan", "Default assistant"),
+                L("MyL'yi varsayılan dijital asistan olarak ayarlamak ister misiniz? (Myl Lens ekran görüntüsü için gerekir)", "Set MyL as your default digital assistant? (Needed for Myl Lens screenshots)"),
+                yes = {
+                    try { a.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                    catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e2: Exception) {} }
+                    onDone()
+                },
+                no = { onDone() }
+            )
+            return
+        }
+        onDone()
     }
 
     private fun isHome(): Boolean {
@@ -42,18 +71,14 @@ class FirstSetup(private val a: Activity, private val onDone: () -> Unit) {
 
     private fun isAssistant(): Boolean {
         if (LensVoiceService.inst != null) return true
-        return try { Settings.Secure.getString(a.contentResolver, "assistant")?.startsWith(a.packageName + "/") == true } catch (e: Exception) { false }
+        return try {
+            listOf("assistant", "voice_interaction_service").any {
+                Settings.Secure.getString(a.contentResolver, it)?.startsWith(a.packageName + "/") == true
+            }
+        } catch (e: Exception) { false }
     }
 
-    private fun askLauncher() {
-        if (isHome()) { askAssistant(); return }
-        dialog(
-            L("Varsayılan başlatıcı", "Default launcher"),
-            L("MyL'yi varsayılan başlatıcı (ana ekran) olarak ayarlamak ister misiniz?", "Set MyL as your default launcher (home screen)?"),
-            yes = { requestHome() }, no = { askAssistant() }
-        )
-    }
-
+    /** Sonuç beklenmez: dönüşte etkinliğin onResume'u resume() ile sıradaki adıma (asistan) geçer. */
     private fun requestHome() {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -64,31 +89,17 @@ class FirstSetup(private val a: Activity, private val onDone: () -> Unit) {
                 }
             }
         } catch (e: Exception) {}
-        // Yedek: sistemin varsayılan ana ekran ayarı
         for (act in listOf(Settings.ACTION_HOME_SETTINGS, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) {
-            try { a.startActivity(Intent(act)); break } catch (e: Exception) {}
+            try { a.startActivity(Intent(act)); return } catch (e: Exception) {}
         }
-        askAssistant()
-    }
-
-    private fun askAssistant() {
-        if (isAssistant()) { onDone(); return }
-        dialog(
-            L("Varsayılan asistan", "Default assistant"),
-            L("MyL'yi varsayılan dijital asistan olarak ayarlamak ister misiniz? (Myl Lens ekran görüntüsü için gerekir)", "Set MyL as your default digital assistant? (Needed for Myl Lens screenshots)"),
-            yes = {
-                try { a.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
-                catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e2: Exception) {} }
-                onDone()
-            },
-            no = { onDone() }
-        )
+        next()
     }
 
     private fun dialog(title: String, msg: String, yes: () -> Unit, no: () -> Unit) {
         if (a.isFinishing || a.isDestroyed) return
+        showing = true
         var handled = false
-        fun once(f: () -> Unit) { if (!handled) { handled = true; f() } }
+        fun once(f: () -> Unit) { if (!handled) { handled = true; showing = false; f() } }
         AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(title).setMessage(msg)
             .setPositiveButton(L("Ayarla", "Set")) { _, _ -> once(yes) }

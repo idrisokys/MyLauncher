@@ -201,7 +201,13 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         })
         handleIntent(intent)
+        // İlk açılışta bir kereliğine: varsayılan başlatıcı ve varsayılan asistan ayarı sorulur
+        if (github.idrisokys.myl.common.FirstSetup.pending(this)) main.post {
+            if (!isFinishing && !isDestroyed) { firstSetup = github.idrisokys.myl.common.FirstSetup(this) {}; firstSetup?.start() }
+        }
     }
+
+    private var firstSetup: github.idrisokys.myl.common.FirstSetup? = null
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
@@ -754,6 +760,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
+        if (firstSetup?.onActivityResult(req) == true) return
         if (req == REQ_SEND) { sendPopup?.onPicked(if (res == RESULT_OK) data else null); return }
         if (req == REQ_WALLPAPER) {
             if (res != RESULT_OK) return

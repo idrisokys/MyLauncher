@@ -31,6 +31,15 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.*
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.viewpager.widget.PagerAdapter
 import androidx.viewpager.widget.ViewPager
 import java.io.File
@@ -468,6 +477,16 @@ open class GalleryActivity : Activity() {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
+    /** Yalnızca DONANIM video çözücüleriyle çalışan oynatıcı (yazılım codec'i devre dışı, geri dönüş yok). */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun newHwPlayer(): ExoPlayer {
+        val sel = MediaCodecSelector { mime, secure, tunneling ->
+            MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).filter { it.hardwareAccelerated && !it.softwareOnly }
+        }
+        val rf = DefaultRenderersFactory(this).setMediaCodecSelector(sel).setEnableDecoderFallback(false)
+        return ExoPlayer.Builder(this, rf).build()
+    }
+
     private fun isVid(f: File) = f.extension.lowercase() in VID
 
     /** fit=true: en büyük kenar maxDim'i geçmesin (tam ekran). fit=false: en küçük kenar >= maxDim (küçük resim). */
@@ -611,43 +630,61 @@ open class GalleryActivity : Activity() {
             background = GradientDrawable().apply { setShape(GradientDrawable.OVAL); setColor(0x99000000.toInt()) }
         }
         val seek = SeekBar(this@GalleryActivity).apply { max = 100 }
-        var vv: VideoView? = null
+        var player: ExoPlayer? = null
+        var sv: SurfaceView? = null
         var dead = false
         var active = false
         var seeking = false
         val tick: Runnable = object : Runnable {
             override fun run() {
-                val v = vv
-                if (v == null || dead || !active) return
-                val d = v.duration
-                if (d > 0 && !seeking) { seek.max = d; seek.progress = v.currentPosition }
+                val pl = player
+                if (pl == null || dead || !active) return
+                val d = pl.duration
+                if (d > 0 && !seeking) { seek.max = d.toInt(); seek.progress = pl.currentPosition.toInt() }
                 ui.postDelayed(this, 250)
             }
+        }
+
+        /** Videoyu en-boy oranını koruyarak ekrana sığdırır. */
+        fun fitVideo(w0: Int, h0: Int, par: Float) {
+            val v = sv ?: return
+            val rw = root.width; val rh = root.height
+            if (rw == 0 || rh == 0) { root.post { if (!dead) fitVideo(w0, h0, par) }; return }
+            val ar = w0 * par / h0
+            var w = rw; var h = (rw / ar).toInt()
+            if (h > rh) { h = rh; w = (rh * ar).toInt() }
+            v.layoutParams = FrameLayout.LayoutParams(w, h, Gravity.CENTER)
         }
 
         fun activate() {
             if (!vid || dead) return
             active = true
-            val v = vv ?: VideoView(this@GalleryActivity).also { vv = it; root.addView(it, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)) }
+            val view = sv ?: SurfaceView(this@GalleryActivity).also { sv = it; root.addView(it, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)) }
             img.visibility = View.VISIBLE; play.visibility = View.GONE; seek.progress = 0
-            v.setOnPreparedListener { mp ->
-                mp.isLooping = false
-                if (active) { v.start(); ui.postDelayed({ if (active && !dead) img.visibility = View.GONE }, 500) }
-            }
-            v.setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) img.visibility = View.GONE; false }
-            v.setOnCompletionListener { play.visibility = View.VISIBLE }
-            v.setOnErrorListener { _, _, _ ->
-                Notice.show(this@GalleryActivity, "Video oynatılamadı", false)
-                img.visibility = View.VISIBLE; true
-            }
-            v.setVideoURI(Uri.fromFile(f))
+            val pl = newHwPlayer()
+            player = pl
+            pl.addListener(object : Player.Listener {
+                override fun onVideoSizeChanged(vs: VideoSize) { if (vs.width > 0 && vs.height > 0) fitVideo(vs.width, vs.height, vs.pixelWidthHeightRatio) }
+                override fun onRenderedFirstFrame() { if (active && !dead) img.visibility = View.GONE }
+                override fun onPlaybackStateChanged(st: Int) { if (st == Player.STATE_ENDED) play.visibility = View.VISIBLE }
+                override fun onPlayerError(e: PlaybackException) {
+                    Notice.show(this@GalleryActivity, "Video oynatılamadı (donanım codec'i yok)", false)
+                    img.visibility = View.VISIBLE
+                }
+            })
+            pl.setVideoSurfaceView(view)
+            pl.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+            pl.playWhenReady = true
+            pl.prepare()
             ui.removeCallbacks(tick); ui.post(tick)
         }
 
         fun deactivate() {
             active = false; ui.removeCallbacks(tick)
-            vv?.let { try { it.stopPlayback() } catch (e: Exception) {}; root.removeView(it) }
-            vv = null
+            player?.let { try { it.release() } catch (e: Exception) {} }
+            player = null
+            sv?.let { root.removeView(it) }
+            sv = null
             if (vid) { img.visibility = View.VISIBLE; play.visibility = View.GONE; seek.progress = 0 }
         }
 
@@ -663,15 +700,18 @@ open class GalleryActivity : Activity() {
         }
 
         fun pause() {
-            val v = vv ?: return
-            if (active && v.isPlaying) { v.pause(); play.visibility = View.VISIBLE }
+            val pl = player ?: return
+            if (active && pl.isPlaying) { pl.pause(); play.visibility = View.VISIBLE }
         }
 
         fun toggle() {
             if (!vid || !active) return
-            val v = vv ?: return
-            if (v.isPlaying) { v.pause(); play.visibility = View.VISIBLE }
-            else { v.start(); play.visibility = View.GONE; ui.removeCallbacks(tick); ui.post(tick) }
+            val pl = player ?: return
+            if (pl.isPlaying) { pl.pause(); play.visibility = View.VISIBLE }
+            else {
+                if (pl.playbackState == Player.STATE_ENDED) pl.seekTo(0)
+                pl.play(); play.visibility = View.GONE; ui.removeCallbacks(tick); ui.post(tick)
+            }
         }
 
         init {
@@ -680,7 +720,7 @@ open class GalleryActivity : Activity() {
                 root.addView(play, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
                 root.addView(seek, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
                 seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) vv?.seekTo(p) }
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) player?.seekTo(p.toLong()) }
                     override fun onStartTrackingTouch(sb: SeekBar?) { seeking = true }
                     override fun onStopTrackingTouch(sb: SeekBar?) { seeking = false }
                 })

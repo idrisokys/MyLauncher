@@ -94,6 +94,7 @@ dependencies {
     implementation("androidx.core:core:1.16.0")
     // Galerim: tam ekran resim/video gezgini (ViewPager)
     implementation("androidx.viewpager:viewpager:1.0.0")
+    implementation("androidx.media3:media3-exoplayer:1.7.1")   // Galerim video oynatıcı (yalnızca donanım codec)
     // Notlarım (Compose)
     implementation(platform("androidx.compose:compose-bom:2025.12.00"))
     implementation("androidx.compose.material3:material3")

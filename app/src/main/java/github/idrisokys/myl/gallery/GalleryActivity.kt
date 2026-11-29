@@ -26,6 +26,7 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.LruCache
 import android.view.Gravity
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager

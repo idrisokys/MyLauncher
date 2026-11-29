@@ -478,11 +478,13 @@ open class GalleryActivity : Activity() {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    /** Yalnızca DONANIM video çözücüleriyle çalışan oynatıcı (yazılım codec'i devre dışı, geri dönüş yok). */
+    /** Video için yalnızca DONANIM çözücüleriyle çalışan oynatıcı (video yazılım codec'i devre dışı, geri dönüş yok); ses normal. */
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun newHwPlayer(): ExoPlayer {
         val sel = MediaCodecSelector { mime, secure, tunneling ->
-            MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).filter { it.hardwareAccelerated && !it.softwareOnly }
+            val all = MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+            // Yalnızca VİDEO için donanım zorunlu; ses (AAC, AC3...) çözücüleri zaten yazılımdır, süzülürse ses kaybolur
+            if (mime.startsWith("video/")) all.filter { it.hardwareAccelerated && !it.softwareOnly } else all
         }
         val rf = DefaultRenderersFactory(this).setMediaCodecSelector(sel).setEnableDecoderFallback(false)
         return ExoPlayer.Builder(this, rf).build()

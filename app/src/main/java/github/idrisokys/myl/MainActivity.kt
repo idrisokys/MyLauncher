@@ -225,11 +225,7 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            refreshWindow()
-            // Başlatıcı odaktayken pano okunabilir (Android 10+ arka plan kısıtı yok): Hızlı Paylaş açıksa gönder
-            github.idrisokys.myl.qs.ClipSync.pushFromFocused(this)
-        }
+        if (hasFocus) refreshWindow()
     }
 
     /** Kilit ekranından dönüşte pencere boş kalırsa (yalnız duvar kağıdı) yerleşimi ve çizimi zorla yeniler. */

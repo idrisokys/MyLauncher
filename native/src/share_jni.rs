@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Olay türleri (Kotlin `Native.EV_*` ile aynı): 1 alınıyor(ad), 2 alındı(ad, klasör), 3 alma yarım kaldı(ad),
-/// 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bağlantı bitti, 7 pano metni geldi (ad = metin).
+/// 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bağlantı bitti.
 type Ev = (u8, String, String);
 
 /// Olay kuyruğunun en büyük uzunluğu (Kotlin dinlemiyorsa bellek şişmesin).
@@ -121,7 +121,6 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
                 Event::NotesChanged => (4, String::new(), String::new()),
                 Event::Busy(true) => (5, String::new(), String::new()),
                 Event::Busy(false) => (6, String::new(), String::new()),
-                Event::Clip(t) => (7, t, String::new()),
             };
             if let Ok(mut q) = sh2.q.lock() {
                 if q.len() >= QUEUE_MAX {

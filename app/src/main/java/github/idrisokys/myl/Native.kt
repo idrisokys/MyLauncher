@@ -200,7 +200,7 @@ object Native {
 
     /**
      * Sunucu olayını bekler (en çok ~1,5 sn): [tür, ad, klasör]; zaman aşımında boş dizi; sunucu kapandıysa null.
-     * Türler: 1 alınıyor, 2 alındı (ad, klasör), 3 alma yarım kaldı, 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bitti, 7 pano metni geldi (ad = metin).
+     * Türler: 1 alınıyor, 2 alındı (ad, klasör), 3 alma yarım kaldı, 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bitti.
      */
     fun serverPoll(s: Server): Array<String>? = safe { nServerPoll(s.id) }
 

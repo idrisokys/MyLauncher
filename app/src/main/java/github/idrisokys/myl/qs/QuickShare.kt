@@ -289,7 +289,6 @@ class Receiver(private val ctx: Context) {
                         Bus.set(L("Dosya alındı", "File received"))
                     }
                     "3" -> Bus.set(L("Alma yarım kaldı", "Transfer incomplete"))
-                    "7" -> ClipSync.apply(ctx, ev[1])      // karşı cihazdan pano metni
                 }
             }
         } finally {
@@ -385,25 +384,6 @@ class Receiver(private val ctx: Context) {
                 if (method == "POST" && target == "/d") {
                     if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
                     NoteSync.serveMkdir(s, name); return
-                }
-
-                // Pano eşitleme: gövde UTF-8 metin, diske yazılmaz (Rust sunucusundaki POST /c ile aynı)
-                if (method == "POST" && target == "/c") {
-                    if (len < 0 || len > (1 shl 20)) { reply(s, "413 Payload Too Large"); return }
-                    val buf = ByteArray(len.toInt())
-                    var got = 0
-                    while (got < buf.size) {
-                        val n = ins.read(buf, got, buf.size - got)
-                        if (n < 0) break
-                        got += n
-                    }
-                    val text = if (got == buf.size) try {
-                        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(buf)).toString()
-                    } catch (e: Exception) { null } else null
-                    if (text.isNullOrEmpty()) { reply(s, "400 Bad Request"); return }
-                    ClipSync.apply(ctx, text)
-                    reply(s, "200 OK")
-                    return
                 }
 
                 if (len < 0) { reply(s, "400 Bad Request"); return }

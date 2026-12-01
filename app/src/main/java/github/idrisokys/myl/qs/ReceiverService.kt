@@ -72,8 +72,6 @@ class ReceiverService : Service() {
             Identity.init(this)
             rx = Receiver(this).also { it.start() }
             disc = Discovery(this).also { it.register(rx!!.port); it.browse() }
-            // Pano eşitleme yalnızca Hızlı Paylaş gerçekten açıkken (yalnızca gönderim için açılan servis dinlemez)
-            if (enabled(this)) ClipSync.start(this)
         } catch (e: Exception) {
             // Port/ağ hatası: tercih kapatılır, servis düzgünce durur (düğme "kapalı" görünür)
             prefs(this).edit().putBoolean("on", false).apply()
@@ -106,7 +104,6 @@ class ReceiverService : Service() {
         running = false
         stateListener?.invoke()
         io.shutdown()
-        ClipSync.stop()
         try { disc?.stop() } catch (e: Exception) { }
         try { rx?.stop() } catch (e: Exception) { }
         super.onDestroy()

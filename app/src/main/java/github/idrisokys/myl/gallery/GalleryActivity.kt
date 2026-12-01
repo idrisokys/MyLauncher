@@ -26,6 +26,10 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.LruCache
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.content.Context
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -624,10 +628,10 @@ open class GalleryActivity : Activity() {
     }
 
     /** Tam ekran sayfa: resim ya da video. Video sayfa seçilince otomatik başlar. */
-    private inner class Pg(val f: File, val onLong: () -> Unit) {
+    private inner class Pg(val f: File) {
         val vid = isVid(f)
         val root = FrameLayout(this@GalleryActivity).apply { setBackgroundColor(Color.BLACK) }
-        val img = ImageView(this@GalleryActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val img: ImageView = if (isVid(f)) ImageView(this@GalleryActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER } else ZoomImageView(this@GalleryActivity).apply { onTap = { toggle() } }
         val play = ImageView(this@GalleryActivity).apply {
             setImageDrawable(Icons.play()); setPadding(dp(20), dp(20), dp(20), dp(20)); visibility = View.GONE
             background = GradientDrawable().apply { setShape(GradientDrawable.OVAL); setColor(0x99000000.toInt()) }
@@ -730,7 +734,6 @@ open class GalleryActivity : Activity() {
             }
             root.isClickable = true
             root.setOnClickListener { toggle() }
-            root.setOnLongClickListener { onLong(); true }
             fullPool.execute {
                 val b = if (vid) loadThumb(f) else decodeImg(f, 2400, true)
                 runOnUiThread {
@@ -751,6 +754,7 @@ open class GalleryActivity : Activity() {
         val pager = ViewPager(this@GalleryActivity)
         val nameV = tv("", 16f, Color.WHITE).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; typeface = Fonts.bold(context) }
         val countV = tv("", 12f, 0xFFAAAAAA.toInt())
+        val trashB = iconBtn(Icons.delete(), "Sil (.onemsiz klasörüne taşı)", 0f) { if (data.isNotEmpty()) delFile(data[cur]) }
         val lensB = iconBtn(Icons.lens(), "Google Lens", 0f) { if (data.isNotEmpty()) lensSearch(data[cur]) }
         val editB = iconBtn(Icons.magic(), "Düzenle", 0f) { if (data.isNotEmpty()) editFile(data[cur]) }
 
@@ -760,7 +764,7 @@ open class GalleryActivity : Activity() {
             override fun getItemPosition(o: Any) = PagerAdapter.POSITION_NONE
             override fun instantiateItem(c: ViewGroup, p: Int): Any {
                 val f = data[p]
-                val pg = Pg(f) { delFile(f) }
+                val pg = Pg(f)
                 holders[p] = pg
                 c.addView(pg.root, -1, -1)
                 if (p == cur) pg.activate()
@@ -805,12 +809,13 @@ open class GalleryActivity : Activity() {
             val col = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
             col.addView(nameV); col.addView(countV)
             top.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(trashB, LinearLayout.LayoutParams(dp(44), dp(44)))   // arama (Lens) butonunun hemen solunda
             top.addView(lensB, LinearLayout.LayoutParams(dp(44), dp(44)))
             top.addView(editB, LinearLayout.LayoutParams(dp(44), dp(44)))   // Paylaş'ın hemen solunda
             top.addView(iconBtn(Icons.share(), "Paylaş", 0f) { if (data.isNotEmpty()) shareOne(data[cur]) }, LinearLayout.LayoutParams(dp(44), dp(44)))
             val rootV = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-            rootV.addView(top, LinearLayout.LayoutParams(-1, dp(54)))
             rootV.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
+            rootV.addView(top, LinearLayout.LayoutParams(-1, dp(54)))   // üst bar altta
             pager.adapter = adapter
             pager.setCurrentItem(cur, false)
             pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
@@ -840,4 +845,83 @@ open class GalleryActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (selMode && !pickReq) setSelMode(false) else super.onBackPressed() }
+}
+
+/** Resim sayfası: iki parmakla yakınlaştırma/uzaklaştırma, yakınken sürükleme, çift dokunma ile 1x/3x. */
+class ZoomImageView(c: Context) : ImageView(c) {
+    private val m = Matrix()
+    private val v = FloatArray(9)
+    private var base = 1f
+    private var scale = 1f
+    private val maxMul = 6f
+    var onTap: (() -> Unit)? = null
+    private var lastX = 0f; private var lastY = 0f; private var dragging = false
+
+    private val sgd = ScaleGestureDetector(c, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            val target = (scale * d.scaleFactor).coerceIn(1f, maxMul)
+            val f = target / scale
+            m.postScale(f, f, d.focusX, d.focusY); scale = target
+            fix(); imageMatrix = m; return true
+        }
+    })
+    private val gd = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean { onTap?.invoke(); return true }
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            val target = if (scale > 1.01f) 1f else 3f
+            val f = target / scale
+            m.postScale(f, f, e.x, e.y); scale = target
+            fix(); imageMatrix = m; parent?.requestDisallowInterceptTouchEvent(scale > 1.01f); return true
+        }
+    })
+
+    init { scaleType = ScaleType.MATRIX }
+
+    override fun setImageBitmap(bm: android.graphics.Bitmap?) { super.setImageBitmap(bm); resetFit() }
+    override fun setImageDrawable(d: Drawable?) { super.setImageDrawable(d); resetFit() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); resetFit() }
+
+    private fun resetFit() {
+        val d = drawable ?: return
+        if (width == 0 || height == 0 || d.intrinsicWidth <= 0 || d.intrinsicHeight <= 0) return
+        val dw = d.intrinsicWidth.toFloat(); val dh = d.intrinsicHeight.toFloat()
+        base = minOf(width / dw, height / dh)
+        m.reset(); m.postScale(base, base)
+        m.postTranslate((width - dw * base) / 2f, (height - dh * base) / 2f)
+        scale = 1f; imageMatrix = m
+    }
+
+    /** Resmi ekran dışına kaçırmaz; küçükse ortalar. */
+    private fun fix() {
+        val d = drawable ?: return
+        m.getValues(v)
+        val w = d.intrinsicWidth * v[Matrix.MSCALE_X]; val h = d.intrinsicHeight * v[Matrix.MSCALE_Y]
+        var dx = 0f; var dy = 0f
+        val x = v[Matrix.MTRANS_X]; val y = v[Matrix.MTRANS_Y]
+        dx = if (w <= width) (width - w) / 2f - x else if (x > 0) -x else if (x + w < width) width - (x + w) else 0f
+        dy = if (h <= height) (height - h) / 2f - y else if (y > 0) -y else if (y + h < height) height - (y + h) else 0f
+        m.postTranslate(dx, dy)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        sgd.onTouchEvent(e); gd.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { lastX = e.x; lastY = e.y; dragging = false }
+            MotionEvent.ACTION_POINTER_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); dragging = false }
+            MotionEvent.ACTION_MOVE -> {
+                if (e.pointerCount >= 2) parent?.requestDisallowInterceptTouchEvent(true)
+                else if (scale > 1.01f && !sgd.isInProgress) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    if (dragging) { m.postTranslate(e.x - lastX, e.y - lastY); fix(); imageMatrix = m }
+                    dragging = true; lastX = e.x; lastY = e.y
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val i = if (e.actionIndex == 0) 1 else 0
+                lastX = e.getX(i); lastY = e.getY(i); dragging = false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; if (scale <= 1.01f) parent?.requestDisallowInterceptTouchEvent(false) }
+        }
+        return true
+    }
 }

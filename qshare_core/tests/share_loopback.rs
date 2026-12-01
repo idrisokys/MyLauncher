@@ -372,3 +372,26 @@ fn download_request_is_refused_when_server_has_no_download_root() {
     assert!(!b.join("foto.jpg").exists());
     assert!(!a.join("not.txt").exists());
 }
+
+#[test]
+fn clipboard_text_roundtrip() {
+    let base = tmp("clip");
+    let (srv, ev) = start(&base.join("in"), None);
+    let addr = format!("127.0.0.1:{}", srv.port());
+
+    assert!(client::send_clip(&addr, "Merhaba dünya → https://örnek.com/a?b=1\nikinci satır"));
+    assert!(!client::send_clip(&addr, ""));
+    // Büyük metin gönderilmez; sunucu da ham istekte reddeder.
+    assert!(!client::send_clip(&addr, &"x".repeat(qshare_core::share::proto::MAX_CLIP + 1)));
+    let r = raw(&addr, format!("POST /c HTTP/1.1\r\nContent-Length: {}\r\n\r\n", qshare_core::share::proto::MAX_CLIP + 1).as_bytes());
+    assert!(r.starts_with("HTTP/1.1 413"), "{r}");
+    // Geçersiz UTF-8 reddedilir.
+    let r = raw(&addr, b"POST /c HTTP/1.1\r\nContent-Length: 2\r\n\r\n\xff\xfe");
+    assert!(r.starts_with("HTTP/1.1 400"), "{r}");
+
+    let evs = ev.lock().unwrap();
+    let clips: Vec<_> = evs.iter().filter_map(|e| if let Event::Clip(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(clips, vec!["Merhaba dünya → https://örnek.com/a?b=1\nikinci satır"]);
+    // Pano metni dosya olarak yazılmamalı
+    assert!(fs::read_dir(base.join("in")).map(|d| d.count()).unwrap_or(0) == 0);
+}

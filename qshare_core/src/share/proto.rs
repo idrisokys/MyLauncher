@@ -12,6 +12,8 @@ pub const MAX_HEADER: usize = 16 * 1024;
 /// Dosya sistemlerinin zaman çözünürlüğü farkı için tolerans (ms).
 pub const TOL_MS: i64 = 2000;
 pub const MAX_DEPTH: usize = 24;
+/// Pano eşitlemesinde (`POST /c`) kabul edilen en büyük metin (bayt).
+pub const MAX_CLIP: usize = 1 << 20;
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 

@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Pano eşitleme: arka planda pano değişince şeffaf etkinlikle odak almak için (isteğe bağlı; adb appops ile verilebilir) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Tüm dosyalara erişim: Notlarım (Link klasörü), Dosyalarım ve Galerim bu tek izni ortak kullanır (Uygulamalar depolama izni istemez) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:replace="android:maxSdkVersion" />
@@ -343,6 +345,14 @@
             android:name=".qs.QsPermActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/QsPerm" />
+        <!-- Pano eşitleme: arka planda pano okumak için odak alan şeffaf, arayüzsüz etkinlik -->
+        <activity
+            android:name=".qs.ClipGrabActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/QsPerm" />
         <service

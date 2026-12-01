@@ -1,5 +1,15 @@
 appops set github.idrisokys.myl PROJECT_MEDIA allow
 
+## Pano eşitleme (Hızlı Paylaş açıkken)
+
+Hızlı Paylaş açıkken telefonda kopyalanan metin/link ağdaki açık cihazlara (`POST /c`), cihazlarda kopyalanan metin de telefonun panosuna gider
+(düz metin, en çok 1 MiB). Kod: `qs/ClipSync.kt`, `qs/ClipGrabActivity.kt`; alma: Rust `Event::Clip` (olay türü 7) ya da Kotlin sunucusundaki `/c`.
+
+Android 10+ arka plandaki uygulamanın panoyu **okumasını** engeller (yazmaya izin verir). Bu yüzden telefondan çıkış üç yoldan çalışır:
+başlatıcı ön plandayken doğrudan okuma; başlatıcı ana ekrana dönünce okuma; arka planda ise şeffaf `ClipGrabActivity` ile odak alma
+(bunun için bir kerelik: `adb shell appops set github.idrisokys.myl SYSTEM_ALERT_WINDOW allow`). Cihazdan telefona yazma her zaman çalışır.
+Kapatmak için `qs_cfg` tercihlerinde `clip` = false (varsayılan: açık). Parola yöneticisi gibi `IS_SENSITIVE` işaretli panolar gönderilmez.
+
 ## Rust yerel kütüphanesi
 
 Ağır işler (dosya tarama, arama, ZIP, özet, küçük resim) `native/` altındaki Rust crate'inde. Yerelde derlemek için:

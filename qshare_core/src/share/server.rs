@@ -3,6 +3,7 @@
 //! * `POST /u`  dosya al (`X-Name`, `Content-Length`); `X-Sync: 1` ile Link içine, `X-Mtime` korunarak yazılır
 //! * `GET /m`, `GET /f`, `DELETE /x`, `POST /d`  Notlarım eşitleme uç noktaları (hepsi Link içinde; silme kalıcı)
 //! * `POST /b` (toplu al, akış) ve `POST /g` (toplu ver) — protokol 2, yalnızca Plan ↔ Plan
+//! * `POST /c`  pano metni al (UTF-8 gövde, en çok `MAX_CLIP`); dosya yazılmaz, `Event::Clip` olarak bildirilir
 //!
 //! Her bağlantı ayrı iş parçacığında işlenir; ilerleme/sonuç `Event` olarak bildirilir.
 
@@ -30,6 +31,8 @@ pub enum Event {
     NotesChanged,
     /// Bir bağlantı işlenmeye başladı (`true`) / bitti (`false`): Android'de Wi-Fi/CPU kilidi tutmak için
     Busy(bool),
+    /// Karşı cihazdan pano metni geldi (`POST /c`); platform kendi panosuna yazar
+    Clip(String),
 }
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -189,6 +192,29 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
     // Protokol 2: toplu aktarım
     if !cfg.legacy_only && !dl && method == "POST" && (target == "/b" || target == "/g") {
         serve_bundle(&mut st, cfg, sink, &target, rest, len, &mut tmp);
+        return;
+    }
+
+    // Pano eşitlemesi: gövde UTF-8 metindir, diske yazılmaz
+    if method == "POST" && target == "/c" {
+        if !(0..=MAX_CLIP as i64).contains(&len) {
+            return reply(&mut st, "413 Payload Too Large");
+        }
+        let mut body = rest;
+        while (body.len() as i64) < len {
+            match st.read(&mut tmp) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => body.extend_from_slice(&tmp[..n]),
+            }
+        }
+        body.truncate(len as usize);
+        match String::from_utf8(body) {
+            Ok(t) if !t.is_empty() => {
+                sink(Event::Clip(t));
+                reply(&mut st, "200 OK");
+            }
+            _ => reply(&mut st, "400 Bad Request"),
+        }
         return;
     }
 

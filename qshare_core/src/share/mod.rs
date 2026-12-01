@@ -4,6 +4,7 @@
 //!   POST /u  (X-Name, Content-Length; eşitlemede X-Sync: 1, X-Mtime)  dosya yaz
 //!   GET  /m  Link manifestosu      GET /f  dosya oku (X-Name)
 //!   POST /d  klasör oluştur        DELETE /x  sil (X-Name, X-Dir; `trash` varsa oraya taşınır)
+//!   POST /c  pano metni (UTF-8 gövde, ≤ 1 MiB): Hızlı Paylaş açıkken cihazlar arası kopyala/yapıştır
 //!
 //! Protokol 2 (yalnızca Plan ↔ Plan; `GET /m` yanıtındaki `X-Plan-Proto: 2` ile anlaşılır):
 //!   POST /b  toplu gönder (akış)   POST /g  toplu al (gövde: satır satır ad)

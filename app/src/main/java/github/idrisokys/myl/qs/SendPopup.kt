@@ -31,7 +31,7 @@ import github.idrisokys.myl.L
  * 3) Seçim dönünce aynı pencere yeniden açılır ve altındaki satırlarda
  *    "Gönderiliyor…" ve bitince "Gönderilme tamamlandı" (ya da hata) yazar.
  *
- * Sağ üstteki eşitleme simgesi (⇄): aynı pencerede cihazlar işaretlenir ve "Eşitle"ye basılır; her cihaz kendi dosyalarını karşıdaki
+ * Sağ üstteki eşitleme simgesi (⇄): basınca soru sorulmadan Link klasörü bulunan bütün açık cihazlarla eşitlenir; her cihaz kendi dosyalarını karşıdaki
  * kendi adlı klasöre gönderir (mod yok, silme yok). Eşitleme [NoteSync] ile <ana dizin>/Link üzerinden yürür.
  *
  * Aynı pencere Dosyalarım ve Notlarım'da da kullanılır ([showFor]): cihaz arama ve eşitleme tek kodda, davranış her yerde aynı.
@@ -64,9 +64,8 @@ class SendPopup(
     private var syncOnly = false                // true: pencere yalnızca eşitleme için açıldı ([showSync])
     private var syncView = false                 // true: cihaz listesi yerine eşitleme seçenekleri
     private var syncRunning = false
-    private val picked = HashSet<String>()       // eşitlenmek üzere işaretlenen cihazlar
+    private var syncStarted = false             // eşitleme penceresi açılışında bir kez otomatik başlar
     private var toLink = false                   // gönderim/eşitleme klasörü: false = Download (varsayılan), true = Link; sol baştaki dolu daire seçili olanı gösterir
-    private val syncDownload get() = !toLink
 
     private var live: List<Peer>? = null         // null = tarama sürüyor; liste = doğrulanmış açık cihazlar
     private var scanGen = 0                      // eski taramanın sonucu yenisini ezmesin
@@ -97,7 +96,7 @@ class SendPopup(
 
     private fun openFresh() {
         closeNow(false)
-        syncView = syncOnly
+        syncView = syncOnly; syncStarted = false
         statusMode = false
         live = null
         Peers.clear()                         // önceki taramadan kalan (kapanmış olabilecek) cihazlar atılır
@@ -177,7 +176,7 @@ class SendPopup(
             val title = TextView(act).apply {
                 setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(dp(12), dp(8), 0, dp(4))
-                text = L("Nasıl eşitlensin?", "How to sync?")
+                text = L("Link eşitleniyor", "Syncing Link")
             }
             hdrTitle = title
             box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -231,8 +230,9 @@ class SendPopup(
         else p.update(anchor(), 0, dp(6), dp(240), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    /** Eşitleme görünümü: cihaz kutucukları + üç yöntem düğmesi (Notlarım'daki eski eşitleme penceresiyle aynı). */
+    /** Eşitleme görünümü: cihazlar bulununca sormadan Link klasörünü hepsiyle eşitler; yalnızca durum yazar. */
     private fun renderSync(lst: LinearLayout) {
+        if (syncStarted) return          // eşitleme başladı: durum satırını startSync yönetir
         lst.removeAllViews()
         val peers = live
         if (peers == null || peers.isEmpty()) {
@@ -243,34 +243,8 @@ class SendPopup(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)))
             resize(); return
         }
-        // En başta eşitlenecek klasör: Download (varsayılan) ya da Link
-        lst.addView(folderRow { renderSync(lst) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val buttons = ArrayList<TextView>()
-        fun upd() { buttons.forEach { it.isEnabled = picked.isNotEmpty(); it.alpha = if (picked.isNotEmpty()) 1f else 0.4f } }
-        peers.forEach { p ->
-            lst.addView(CheckBox(act).apply {
-                text = p.name; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                setSingleLine(); ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(8), 0, dp(8), 0)
-                buttonTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-                isChecked = p.id in picked
-                setOnCheckedChangeListener { _, on -> if (on) picked.add(p.id) else picked.remove(p.id); upd() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
-        }
-        lst.addView(View(act).apply { setBackgroundColor(0x33FFFFFF) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                topMargin = dp(4); bottomMargin = dp(4); marginStart = dp(8); marginEnd = dp(8)
-            })
-        val b = TextView(act).apply {
-            text = L("Eşitle", "Sync"); setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0)
-            selectable(this)
-            setOnClickListener { startSync(peers.filter { it.id in picked }, syncDownload) }
-        }
-        buttons.add(b)
-        lst.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
-        upd()
-        resize()
+        // Soru yok: tarama biter bitmez Link klasörü bulunan bütün açık cihazlarla eşitlenir
+        if (!syncStarted) { syncStarted = true; startSync(peers, false) }
     }
 
     private fun startSync(targets: List<Peer>, download: Boolean) {
@@ -460,7 +434,7 @@ class SendPopup(
         awaitingPick = false
         statusMode = false
         target = null
-        syncView = false; picked.clear(); hdrTitle = null; toLink = false
+        syncView = false; syncStarted = false; hdrTitle = null; toLink = false
         list = null; line1 = null; line2 = null; live = null
     }
 }

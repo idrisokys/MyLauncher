@@ -31,8 +31,8 @@ import github.idrisokys.myl.L
  * 3) Seçim dönünce aynı pencere yeniden açılır ve altındaki satırlarda
  *    "Gönderiliyor…" ve bitince "Gönderilme tamamlandı" (ya da hata) yazar.
  *
- * Sağ üstteki eşitleme simgesi (⇄): aynı pencerede cihazlar işaretlenir ve Link klasörü eşitleme yöntemi seçilir
- * (Bu cihaza göre / Karşıdaki cihaza göre / İki cihazda aynı olsun); eşitleme [NoteSync] ile <ana dizin>/Link üzerinden yürür.
+ * Sağ üstteki eşitleme simgesi (⇄): aynı pencerede cihazlar işaretlenir ve "Eşitle"ye basılır; her cihaz kendi dosyalarını karşıdaki
+ * kendi adlı klasöre gönderir (mod yok, silme yok). Eşitleme [NoteSync] ile <ana dizin>/Link üzerinden yürür.
  *
  * Aynı pencere Dosyalarım ve Notlarım'da da kullanılır ([showFor]): cihaz arama ve eşitleme tek kodda, davranış her yerde aynı.
  *
@@ -261,23 +261,19 @@ class SendPopup(
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
                 topMargin = dp(4); bottomMargin = dp(4); marginStart = dp(8); marginEnd = dp(8)
             })
-        listOf(1 to L("Bu cihaza göre", "Based on this device"),
-            2 to L("Karşıdaki cihaza göre", "Based on the other device"),
-            0 to L("İki cihazda aynı olsun", "Make both the same")).forEach { (m, label) ->
-            val b = TextView(act).apply {
-                text = label; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0)
-                selectable(this)
-                setOnClickListener { startSync(m, peers.filter { it.id in picked }, syncDownload) }
-            }
-            buttons.add(b)
-            lst.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+        val b = TextView(act).apply {
+            text = L("Eşitle", "Sync"); setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(12), 0)
+            selectable(this)
+            setOnClickListener { startSync(peers.filter { it.id in picked }, syncDownload) }
         }
+        buttons.add(b)
+        lst.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
         upd()
         resize()
     }
 
-    private fun startSync(mode: Int, targets: List<Peer>, download: Boolean) {
+    private fun startSync(targets: List<Peer>, download: Boolean) {
         if (syncRunning || targets.isEmpty()) return
         syncRunning = true
         val lst = list
@@ -288,7 +284,7 @@ class SendPopup(
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
         resize()
         kotlin.concurrent.thread(isDaemon = true, name = "qs-sync") {
-            val r = try { NoteSync.run(act, mode, targets, download) } catch (e: Exception) { NoteSync.Result(mode = mode, error = e.message ?: "?") }
+            val r = try { NoteSync.run(act, targets, download) } catch (e: Exception) { NoteSync.Result(error = e.message ?: "?") }
             val ok = r.error == null && r.errors.isEmpty() && r.peers > 0
             h.post {
                 syncRunning = false

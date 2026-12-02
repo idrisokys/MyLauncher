@@ -269,8 +269,7 @@ class Receiver(private val ctx: Context) {
         if (!Native.ok) return false
         Native.setLang()
         val direct = SaveDir.direct(ctx)
-        val trash = File(android.os.Environment.getExternalStorageDirectory(), ".onemsiz")
-        val srv = Native.serverStart(SaveDir.dir(), if (direct) github.idrisokys.myl.Store.dataDir() else null, if (direct) SaveDir.dir() else null, trash)
+        val srv = Native.serverStart(SaveDir.dir(), if (direct) github.idrisokys.myl.Store.dataDir() else null, if (direct) SaveDir.dir() else null)
             ?: return false
         rs = srv
         thread(isDaemon = true, name = "qs-events") { pump(srv) }
@@ -382,25 +381,8 @@ class Receiver(private val ctx: Context) {
                     else if (k == "x-dir") isDir = v == "1"
                     else if (k == "x-root") root = v
                 }
-                NoteSync.dlMode.set(root == "dl")
-
-                // Notlarım eşitleme uç noktaları (düz dosya gönderiminden bağımsız)
-                if (method == "GET" && target == "/m") {
-                    if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
-                    NoteSync.serveManifest(s); return
-                }
-                if (method == "GET" && target == "/f") {
-                    if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
-                    NoteSync.serveFile(s, name); return
-                }
-                if (method == "DELETE" && target == "/x") {
-                    if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
-                    NoteSync.serveDelete(s, name, isDir); return
-                }
-                if (method == "POST" && target == "/d") {
-                    if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
-                    NoteSync.serveMkdir(s, name); return
-                }
+                // Klasör eşitleme (cihaz-klasörü düzeni, X-Sub) yalnızca Rust sunucusunda var; Kotlin yedek sunucusu desteklemez.
+                if (sync || target == "/m" || target == "/f" || target == "/x" || target == "/d") { reply(s, "501 Not Implemented"); return }
 
                 // Pano: gövde UTF-8 metin (en çok 1 MB), alıcı kendi panosuna kopyalar
                 if (method == "POST" && target == "/c") {
@@ -413,14 +395,12 @@ class Receiver(private val ctx: Context) {
                 }
 
                 if (len < 0) { reply(s, "400 Bad Request"); return }
-                val syncDest: File? = if (sync) NoteSync.resolve(name) else null
-                if (sync && syncDest == null) { reply(s, "400 Bad Request"); return }
-                val clean = syncDest?.name ?: name.substringAfterLast('/').substringAfterLast('\\')
+                val clean = name.substringAfterLast('/').substringAfterLast('\\')
                     .replace(Regex("[\\u0000-\\u001f:*?\"<>|]"), "_").trimStart('.').take(120).ifBlank { "file" }
 
                 // Paylaşılan dosyalar Download klasörüne, not eşitlemesi <ana dizin>/Link'e yazılır; izin yoksa ya da yazılamazsa alma reddedilir.
                 if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); Bus.set(recvError); return }
-                val d = (syncDest?.parentFile ?: SaveDir.dir()).also { it.mkdirs() }
+                val d = SaveDir.dir().also { it.mkdirs() }
                 if (!d.isDirectory || d.usableSpace < len) { reply(s, "507 Insufficient Storage"); Bus.set(recvError); return }
 
                 // Önce .part dosyasına yazılır, başarılı olunca asıl ada çevrilir (aynı adlı dosyanın üzerine yazar).
@@ -471,7 +451,7 @@ class Receiver(private val ctx: Context) {
                 } finally {
                     if (ok) {
                         // Download'da aynı adlı dosya varsa üzerine yazılmaz: ad_1, ad_2… olarak kaydedilir
-                        val dest = syncDest ?: github.idrisokys.myl.common.uniqueFile(d, clean)
+                        val dest = github.idrisokys.myl.common.uniqueFile(d, clean)
                         if (sync && mtime > 0) file.setLastModified(mtime)   // zaman korunur: eşitlemede "yeni olan kazanır" bunu kullanır
                         if (sync) dest.delete()
                         if (file.renameTo(dest)) { if (!sync) MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), null, null) }

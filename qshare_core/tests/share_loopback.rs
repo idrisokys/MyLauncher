@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-/// Link kapsamı, Plan (macOS) davranışı: kalıcı silme, gizli klasörler atlanır.
+/// Link kapsamı, Plan (macOS) davranışı: gizli klasörler atlanır.
 fn sc(p: &Path) -> sync::Scope {
     sync::Scope::link(p)
 }
@@ -109,7 +109,7 @@ fn rejects_bad_requests_and_traversal() {
 }
 
 #[test]
-fn sync_merge_and_both_mirrors() {
+fn sync_each_side_sends_own_files_into_named_folder() {
     let base = tmp("sync");
 
     let (a, b) = (base.join("A"), base.join("B"));
@@ -119,39 +119,43 @@ fn sync_merge_and_both_mirrors() {
     write(&b, "alt2/n2.url", "iki");
     write(&a, "ortak.txt", "A sürümü");
     write(&b, "ortak.txt", "B sürümü");
-    let newer = SystemTime::now() + Duration::from_secs(3600);
-    fs::File::options().write(true).open(a.join("ortak.txt")).unwrap().set_modified(newer).unwrap();
 
     let (srv, _ev) = start(&base.join("recvB"), Some(b.clone()));
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
 
-    // Mod 0: birleştir; ortak dosyada yeni olan kazanır
-    let r = sync::run(0, Some(&sc(&a)), &[peer.clone()]);
+    let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
     assert!(r.error.is_none() && r.errors.is_empty(), "{r:?}");
     assert_eq!(r.peers, 1);
-    assert_eq!(fs::read_to_string(a.join("alt2/n2.url")).unwrap(), "iki");
-    assert_eq!(fs::read_to_string(b.join("alt/n1.txt")).unwrap(), "bir");
-    assert_eq!(fs::read_to_string(b.join("ortak.txt")).unwrap(), "A sürümü");
+    // Bizim dosyalarımız karşıda "A/" klasörüne, karşıdakiler bizde "B/" klasörüne gelir
+    assert_eq!(fs::read_to_string(b.join("A/alt/n1.txt")).unwrap(), "bir");
+    assert_eq!(fs::read_to_string(b.join("A/ortak.txt")).unwrap(), "A sürümü");
+    assert_eq!(fs::read_to_string(a.join("B/alt2/n2.url")).unwrap(), "iki");
+    assert_eq!(fs::read_to_string(a.join("B/ortak.txt")).unwrap(), "B sürümü");
+    // Kendi dosyalarına dokunulmaz: karışma yok
+    assert_eq!(fs::read_to_string(a.join("ortak.txt")).unwrap(), "A sürümü");
+    assert_eq!(fs::read_to_string(b.join("ortak.txt")).unwrap(), "B sürümü");
+    assert!(!a.join("alt2").exists() && !b.join("alt").exists());
+    assert!(a.join("B").join(sync::DEV_MARK).exists() && b.join("A").join(sync::DEV_MARK).exists());
 
-    // Mod 1: bu cihaza göre — karşıdaki fazlalık kalıcı silinir
-    write(&b, "fazla.txt", "x");
-    let r = sync::run(1, Some(&sc(&a)), &[peer.clone()]);
+    // Hiçbir şey silinmez: bizden dosya kalksa da karşıdaki kopya durur; kopyalar geri yayılmaz
+    fs::remove_file(a.join("alt/n1.txt")).unwrap();
+    write(&b, "yeni.txt", "y");
+    let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
     assert!(r.errors.is_empty(), "{r:?}");
-    assert!(!b.join("fazla.txt").exists());
+    assert!(b.join("A/alt/n1.txt").exists());
+    assert_eq!(fs::read_to_string(a.join("B/yeni.txt")).unwrap(), "y");
+    assert!(!b.join("A/B").exists() && !a.join("B/A").exists());
 
-    // Mod 2: karşıdakine göre — bizdeki fazlalık silinir
-    write(&a, "yerel.txt", "y");
-    let r = sync::run(2, Some(&sc(&a)), &[peer]);
-    assert!(r.errors.is_empty(), "{r:?}");
-    assert!(!a.join("yerel.txt").exists());
-    assert!(r.message().contains("1 silindi") || r.message().contains("1 deleted"), "{}", r.message());
+    // Değişmeyen dosyalar tekrar gitmez
+    let r = sync::run("A", Some(&sc(&a)), &[peer]);
+    assert_eq!((r.sent, r.got), (0, 0), "{r:?}");
 }
 
 #[test]
 fn sync_without_root_or_targets_reports_error() {
-    assert!(sync::run(0, None, &[]).error.is_some());
+    assert!(sync::run("A", None, &[]).error.is_some());
     let d = tmp("noperr");
-    assert!(sync::run(0, Some(&sc(&d)), &[]).error.is_some());
+    assert!(sync::run("A", Some(&sc(&d)), &[]).error.is_some());
 }
 
 /// 300 küçük dosya + 12 MB'lık bir dosya; toplu (proto 2) ve eski (dosya başına) yolun ikisi de aynı sonucu vermeli.
@@ -168,18 +172,18 @@ fn bulk_roundtrip(legacy_only: bool) {
 
     let (srv, _ev) = start_with(&base.join("recvB"), Some(b.clone()), legacy_only);
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
-    let r = sync::run(0, Some(&sc(&a)), &[peer.clone()]);
+    let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
     assert!(r.errors.is_empty(), "{r:?}");
     assert_eq!(r.sent, 301, "{r:?}");
     assert_eq!(r.got, 1, "{r:?}");
     for i in 0..300 {
-        assert_eq!(fs::read_to_string(b.join(format!("k{}/not{i}.txt", i % 7))).unwrap(), format!("içerik {i}"));
+        assert_eq!(fs::read_to_string(b.join(format!("A/k{}/not{i}.txt", i % 7))).unwrap(), format!("içerik {i}"));
     }
-    assert_eq!(fs::metadata(b.join("buyuk.txt")).unwrap().len(), 12_000_000);
-    assert_eq!(fs::read_to_string(a.join("karsi/b.url")).unwrap(), "b");
+    assert_eq!(fs::metadata(b.join("A/buyuk.txt")).unwrap().len(), 12_000_000);
+    assert_eq!(fs::read_to_string(a.join("B/karsi/b.url")).unwrap(), "b");
 
     // İkinci eşitleme: değişiklik yok → hiçbir şey gitmez/gelmez (mtime korunduğu için)
-    let r = sync::run(0, Some(&sc(&a)), &[peer]);
+    let r = sync::run("A", Some(&sc(&a)), &[peer]);
     assert!(r.errors.is_empty(), "{r:?}");
     assert_eq!((r.sent, r.got), (0, 0), "{r:?}");
 }
@@ -256,10 +260,9 @@ fn send_reader_reports_statuses() {
 }
 
 #[test]
-fn download_scope_syncs_any_type_and_deletes_go_to_trash() {
+fn download_scope_syncs_any_type_into_device_folders() {
     let base = tmp("dl");
     let (a, b) = (base.join("A"), base.join("B"));
-    let trash = base.join(".onemsiz");
     fs::create_dir_all(&a).unwrap();
     fs::create_dir_all(&b).unwrap();
     write(&a, "foto.jpg", "J");
@@ -270,7 +273,6 @@ fn download_scope_syncs_any_type_and_deletes_go_to_trash() {
         Config {
             recv_dir: base.join("recv"),
             dl_root: Some(b.clone()),
-            trash: Some(trash.clone()),
             legacy_only: true,
             android_names: true,
             ..Default::default()
@@ -280,24 +282,18 @@ fn download_scope_syncs_any_type_and_deletes_go_to_trash() {
     )
     .unwrap();
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
-    let dl = sync::Scope { root: a.clone(), dl: true, trash: Some(trash.clone()), skip_hidden_dirs: true };
+    let dl = sync::Scope { root: a.clone(), dl: true, skip_hidden_dirs: true };
 
-    let r = sync::run(0, Some(&dl), &[peer.clone()]);
+    let r = sync::run("A", Some(&dl), &[peer.clone()]);
     assert!(r.error.is_none() && r.errors.is_empty(), "{r:?}");
-    assert_eq!(fs::read_to_string(b.join("foto.jpg")).unwrap(), "J");
-    assert_eq!(fs::read_to_string(a.join("fazla.apk")).unwrap(), "F");
-    assert!(!b.join(".gizli.jpg").exists() && !b.join("yarim.part").exists());
-
-    // Mod 1: karşıdaki fazlalık kalıcı silinmez, .onemsiz klasörüne taşınır
-    write(&b, "fazla2.apk", "2");
-    let r = sync::run(1, Some(&dl), &[peer.clone()]);
-    assert!(r.errors.is_empty(), "{r:?}");
-    assert!(!b.join("fazla2.apk").exists());
-    assert_eq!(fs::read_to_string(trash.join("fazla2.apk")).unwrap(), "2");
-    assert!(trash.join(".nomedia").exists());
+    assert_eq!(fs::read_to_string(b.join("A/foto.jpg")).unwrap(), "J");
+    assert_eq!(fs::read_to_string(a.join("B/fazla.apk")).unwrap(), "F");
+    assert!(!b.join("A/.gizli.jpg").exists() && !b.join("A/yarim.part").exists());
+    // Kendi dosyalar yerinde, hiçbir şey silinmedi
+    assert!(a.join("foto.jpg").exists() && b.join("fazla.apk").exists());
 
     // Link kapsamı bu sunucuda kapalı (link_root yok): hata bildirilir, çökmez
-    let r = sync::run(0, Some(&sc(&a)), &[peer]);
+    let r = sync::run("A", Some(&sc(&a)), &[peer]);
     assert_eq!(r.peers, 0);
     assert!(!r.errors.is_empty());
 }
@@ -323,10 +319,10 @@ fn plan_defaults_use_paren_names_and_skip_hidden_dirs() {
     fs::create_dir_all(&b).unwrap();
     let (srv2, _ev2) = start(&base.join("in2"), Some(b.clone()));
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv2.port()) };
-    let r = sync::run(0, Some(&sc(&a)), &[peer]);
+    let r = sync::run("A", Some(&sc(&a)), &[peer]);
     assert!(r.error.is_none() && r.errors.is_empty(), "{r:?}");
-    assert_eq!(fs::read_to_string(b.join("not.txt")).unwrap(), "N");
-    assert!(!b.join(".gizli").exists());
+    assert_eq!(fs::read_to_string(b.join("A/not.txt")).unwrap(), "N");
+    assert!(!b.join("A/.gizli").exists());
 }
 
 #[test]
@@ -350,10 +346,10 @@ fn android_link_scope_syncs_hidden_dirs_when_enabled() {
     )
     .unwrap();
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
-    let scope = sync::Scope { root: a.clone(), dl: false, trash: None, skip_hidden_dirs: false };
-    let r = sync::run(0, Some(&scope), &[peer]);
+    let scope = sync::Scope { root: a.clone(), dl: false, skip_hidden_dirs: false };
+    let r = sync::run("A", Some(&scope), &[peer]);
     assert!(r.error.is_none() && r.errors.is_empty(), "{r:?}");
-    assert_eq!(fs::read_to_string(b.join(".klasor").join("ic.txt")).unwrap(), "H");
+    assert_eq!(fs::read_to_string(b.join("A/.klasor/ic.txt")).unwrap(), "H");
 }
 
 #[test]
@@ -365,10 +361,10 @@ fn download_request_is_refused_when_server_has_no_download_root() {
     write(&b, "not.txt", "N");
     let (srv, _ev) = start(&base.join("in"), Some(b.clone()));
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
-    let dl = sync::Scope { root: a.clone(), dl: true, trash: None, skip_hidden_dirs: true };
-    let r = sync::run(0, Some(&dl), &[peer]);
+    let dl = sync::Scope { root: a.clone(), dl: true, skip_hidden_dirs: true };
+    let r = sync::run("A", Some(&dl), &[peer]);
     assert_eq!(r.peers, 0);
     assert!(!r.errors.is_empty(), "{r:?}");
-    assert!(!b.join("foto.jpg").exists());
-    assert!(!a.join("not.txt").exists());
+    assert!(!b.join("foto.jpg").exists() && !b.join("A/foto.jpg").exists());
+    assert!(!a.join("not.txt").exists() && !a.join("B/not.txt").exists());
 }

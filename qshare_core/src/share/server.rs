@@ -1,15 +1,16 @@
 //! Alma sunucusu (Swift `QuickShare` dinleyicisi + `ConnHandler`).
 //!
 //! * `POST /c`  pano metni al (gövde UTF-8, en çok 1 MB); alıcı kendi panosuna kopyalar (`Event::Clip`)
-//! * `POST /u`  dosya al (`X-Name`, `Content-Length`); `X-Sync: 1` ile Link içine, `X-Mtime` korunarak yazılır
-//! * `GET /m`, `GET /f`, `DELETE /x`, `POST /d`  Notlarım eşitleme uç noktaları (hepsi Link içinde; silme kalıcı)
+//! * `POST /u`  dosya al (`X-Name`, `Content-Length`); `X-Sync: 1` ile Link içinde `X-Sub` cihaz klasörüne, `X-Mtime` korunarak yazılır
+//! * `GET /m`, `GET /f`, `POST /d`  Notlarım eşitleme uç noktaları. `X-Sub` yoksa cihazın KENDİ verisi, varsa o adlı cihaz klasörü.
+//!   Yazan uçlar (`/u`, `/d`, `/b`) `X-Sub` olmadan reddedilir; hiçbir uç nokta silmez.
 //! * `POST /b` (toplu al, akış) ve `POST /g` (toplu ver) — protokol 2, yalnızca Plan ↔ Plan
 //!
 //! Her bağlantı ayrı iş parçacığında işlenir; ilerleme/sonuç `Event` olarak bildirilir.
 
 use super::proto::*;
 use super::bundle;
-use super::sync::{manifest_body, ms, Item, Scope};
+use super::sync::{dev_dir, ensure_dev_dir, manifest_body, ms, Item, Scope};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -47,8 +48,6 @@ pub struct Config {
     pub legacy_only: bool,
     /// Android: Download eşitleme klasörü (`X-Root: dl` istekleri); `None` ise Download eşitlemesi kapalıdır
     pub dl_root: Option<PathBuf>,
-    /// Android: silinen öğelerin taşındığı klasör (`.onemsiz`); `None` ise silme kalıcıdır
-    pub trash: Option<PathBuf>,
     /// Android: aynı adlı alınan dosya `ad_1.uzantı` olarak kaydedilir (Plan'da `ad (2).uzantı`)
     pub android_names: bool,
     /// Android: Link klasöründeki gizli (`.` ile başlayan) klasörler de eşitlenir. Plan'da (varsayılan `false`) atlanır.
@@ -56,9 +55,16 @@ pub struct Config {
     pub link_hidden_dirs: bool,
 }
 
-fn scope_for(cfg: &Config, dl: bool) -> Option<Scope> {
+/// `sub`: karşı cihazın adı (`X-Sub`); verilirse kapsam o adlı cihaz klasörüdür. `create`: yazma için klasör (ve işareti) hazırlanır.
+fn scope_for(cfg: &Config, dl: bool, sub: Option<&str>, create: bool) -> Option<Scope> {
     let root = if dl { cfg.dl_root.clone() } else { cfg.link_root.clone() }?;
-    Some(Scope { root, dl, trash: cfg.trash.clone(), skip_hidden_dirs: dl || !cfg.link_hidden_dirs })
+    let sc = Scope { root, dl, skip_hidden_dirs: dl || !cfg.link_hidden_dirs };
+    let Some(s) = sub else { return Some(sc) };
+    let sc = sc.sub(&dev_dir(s));
+    if create && ensure_dev_dir(&sc.root).is_err() {
+        return None;
+    }
+    Some(sc)
 }
 
 /// Bağlantı işlenirken `Event::Busy(true)` ... `Event::Busy(false)` çiftini her çıkış yolunda garanti eder.
@@ -185,22 +191,19 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
     let len: i64 = head.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(-1);
     let name = head.header("x-name").map(dec).unwrap_or_else(|| "file".to_string());
     let sync = head.header("x-sync") == Some("1");
-    let is_dir = head.header("x-dir") == Some("1");
     let mtime: i64 = head.header("x-mtime").and_then(|v| v.parse().ok()).map(ms).unwrap_or(-1);
     let dl = head.header("x-root") == Some("dl");
+    let sub: Option<String> = head.header("x-sub").map(dec).filter(|v| !v.trim().is_empty());
 
     // Protokol 2: toplu aktarım
     if !cfg.legacy_only && !dl && method == "POST" && (target == "/b" || target == "/g") {
-        serve_bundle(&mut st, cfg, sink, &target, rest, len, &mut tmp);
+        serve_bundle(&mut st, cfg, sink, &target, sub.as_deref(), rest, len, &mut tmp);
         return;
     }
 
-    // Notlarım eşitleme uç noktaları
-    if (method == "GET" && (target == "/m" || target == "/f"))
-        || (method == "DELETE" && target == "/x")
-        || (method == "POST" && target == "/d")
-    {
-        serve_sync(&mut st, cfg, sink, &target, &name, is_dir, dl);
+    // Notlarım eşitleme uç noktaları (silme yok)
+    if (method == "GET" && (target == "/m" || target == "/f")) || (method == "POST" && target == "/d") {
+        serve_sync(&mut st, cfg, sink, &target, &name, sub.as_deref(), dl);
         return;
     }
     // Pano: Mac'te kopyalanan metin/bağlantı telefonun panosuna da kopyalanır
@@ -228,9 +231,10 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
         return;
     }
 
-    // Hedef: eşitlemede Link içindeki göreli yol, aksi halde alma klasörü
+    // Hedef: eşitlemede Link içindeki cihaz klasöründe (`X-Sub`) göreli yol, aksi halde alma klasörü
     let (save_to, part_name, sync_dest, name) = if sync {
-        let Some(sc) = scope_for(cfg, dl) else { return reply(&mut st, "400 Bad Request") };
+        let Some(sb) = sub.as_deref() else { return reply(&mut st, "400 Bad Request") };
+        let Some(sc) = scope_for(cfg, dl, Some(sb), true) else { return reply(&mut st, "400 Bad Request") };
         let Some(dst) = sc.resolve(&name, false) else { return reply(&mut st, "400 Bad Request") };
         let dir = dst.parent().unwrap_or(sc.root.as_path()).to_path_buf();
         let pn = dst.file_name().and_then(|n| n.to_str()).unwrap_or("f").to_string();
@@ -307,17 +311,23 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
     reply(&mut st, if ok { "200 OK" } else { "500 Error" });
 }
 
-/// Eşitleme uç noktaları; `~/Link` (ya da `X-Root: dl` ile Download) içinde çalışır.
-fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name: &str, is_dir: bool, dl: bool) {
-    let Some(sc) = scope_for(cfg, dl) else { return reply(st, "500 Error") };
+/// Eşitleme uç noktaları; `~/Link` (ya da `X-Root: dl` ile Download) içinde, `X-Sub` varsa o cihaz klasöründe çalışır.
+fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name: &str, sub: Option<&str>, dl: bool) {
+    // Yazan uç (`/d`) `X-Sub` ister ve cihaz klasörünü hazırlar; okuyanlar (`/m`, `/f`) yoksa kendi verimizi okur.
+    let write = target == "/d";
+    if write && sub.is_none() {
+        return reply(st, "400 Bad Request");
+    }
+    let Some(sc) = scope_for(cfg, dl, sub, write) else { return reply(st, "500 Error") };
     match target {
         "/m" => {
+            // `X-Sub: 1`: bu sürüm cihaz-klasörü düzenini bilir (eski sürüm notları kök klasöre yazardı)
             let extra = if dl {
-                "X-Root: dl\r\n"
+                "X-Root: dl\r\nX-Sub: 1\r\n"
             } else if cfg.legacy_only {
-                ""
+                "X-Sub: 1\r\n"
             } else {
-                "X-Plan-Proto: 2\r\n"
+                "X-Plan-Proto: 2\r\nX-Sub: 1\r\n"
             };
             respond(st, "200 OK", extra, manifest_body(&sc).as_bytes())
         }
@@ -335,15 +345,6 @@ fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name:
             }
             let _ = st.flush();
         }
-        "/x" => {
-            // Silme: `trash` varsa .onemsiz'e taşınır (geri alınabilir), yoksa kalıcı (kök dışına çıkamaz: resolve doğrular)
-            let Some(f) = sc.resolve(name, is_dir) else { return reply(st, "500 Error") };
-            let ok = !f.exists() || sc.remove(&f).is_ok();
-            if ok {
-                sink(Event::NotesChanged);
-            }
-            reply(st, if ok { "200 OK" } else { "500 Error" });
-        }
         _ => {
             let Some(d) = sc.resolve(name, true) else { return reply(st, "500 Error") };
             let ok = d.is_dir() || fs::create_dir_all(&d).is_ok();
@@ -357,12 +358,18 @@ fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name:
 
 /// Protokol 2. `/b`: istemci akıtır, biz yazarız (Content-Length yok; akış bitiş işaretiyle sona erer).
 /// `/g`: gövdede satır satır göreli ad gelir, biz de bu dosyaları akıtırız.
-fn serve_bundle(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, rest: Vec<u8>, len: i64, tmp: &mut [u8]) {
-    let Some(root) = cfg.link_root.as_ref() else { return reply(st, "500 Error") };
+fn serve_bundle(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, sub: Option<&str>, rest: Vec<u8>, len: i64, tmp: &mut [u8]) {
+    let Some(base) = cfg.link_root.as_ref() else { return reply(st, "500 Error") };
     if target == "/b" {
+        // Alma: yalnızca gönderen cihazın adlı klasörüne yazılır
+        let Some(sb) = sub else { return reply(st, "400 Bad Request") };
+        let root = base.join(dev_dir(sb));
+        if ensure_dev_dir(&root).is_err() {
+            return reply(st, "500 Error");
+        }
         let res = {
             let mut r = Pre { rest, pos: 0, st: &mut *st };
-            bundle::receive(&mut r, root)
+            bundle::receive(&mut r, &root)
         };
         match res {
             Ok(s) => {
@@ -378,6 +385,11 @@ fn serve_bundle(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, res
     if !(0..=(4 << 20)).contains(&len) {
         return reply(st, "400 Bad Request");
     }
+    // Verme: `X-Sub` yoksa cihazın kendi verisi
+    let root = match sub {
+        Some(sb) => base.join(dev_dir(sb)),
+        None => base.clone(),
+    };
     let mut body = rest;
     while (body.len() as i64) < len {
         match st.read(tmp) {
@@ -395,6 +407,6 @@ fn serve_bundle(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, res
         return;
     }
     let mut w = BufWriter::with_capacity(1 << 20, &mut *st);
-    let _ = bundle::send_items(&mut w, root, &items);
+    let _ = bundle::send_items(&mut w, &root, &items);
     let _ = w.flush();
 }

@@ -82,7 +82,7 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nSetLang<'l>(_env: JNIEn
 }
 
 /// Alma sunucusunu başlatır. Dönüş: `(tanıtıcı << 16) | port`; hata: -1. `port` 0 ise boş port seçilir.
-/// `link_root` / `dl_root` / `trash` boş (null ya da "") olabilir: Link eşitlemesi / Download eşitlemesi kapalı, silme kalıcı.
+/// `link_root` / `dl_root` boş (null ya da "") olabilir: Link eşitlemesi / Download eşitlemesi kapalı.
 /// Sunucu eski (dosya başına) protokolü konuşur: Android'in Kotlin sunucusuyla aynı tel biçimi.
 #[no_mangle]
 pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
@@ -91,14 +91,12 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
     recv_dir: JString<'l>,
     link_root: JString<'l>,
     dl_root: JString<'l>,
-    trash: JString<'l>,
     port: jint,
 ) -> jlong {
     guard(-1i64, || {
         let Some(recv) = opt_path(&mut env, &recv_dir) else { return -1 };
         let link = opt_path(&mut env, &link_root);
         let dl = opt_path(&mut env, &dl_root);
-        let trash = opt_path(&mut env, &trash);
         if !(0..=65535).contains(&port) {
             return -1;
         }
@@ -107,7 +105,6 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
             link_root: link,
             legacy_only: true,
             dl_root: dl,
-            trash,
             android_names: true,
             link_hidden_dirs: true,
         };
@@ -196,34 +193,33 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nSend<'l>(
 }
 
 /// Link ya da Download eşitlemesi (ağ + disk; arka plan iş parçacığında çağrılmalı).
-/// `mode`: 0 iki cihazda aynı, 1 bu cihaza göre, 2 karşıdakine göre. `peers`: [ad, "ip:port"]…
-/// Çıktı: [hata ("" = yok), cihaz, gönderilen, alınan, silinen, dosya bazlı hatalar…]; hata durumunda null.
+/// Mod yok, silme yok: bu cihazın dosyaları karşıdaki `me` adlı klasöre, karşının dosyaları bizdeki onun adlı klasörüne gider.
+/// `me`: bu cihazın ağda yayınlanan adı. `peers`: [ad, "ip:port"]…
+/// Çıktı: [hata ("" = yok), cihaz, gönderilen, alınan, dosya bazlı hatalar…]; hata durumunda null.
 #[no_mangle]
 pub extern "system" fn Java_github_idrisokys_myl_Native_nSync<'l>(
     mut env: JNIEnv<'l>,
     _c: JClass<'l>,
-    mode: jint,
+    me: JString<'l>,
     root: JString<'l>,
     download: jboolean,
-    trash: JString<'l>,
     peers: JObjectArray<'l>,
 ) -> jobjectArray {
     guard(null_mut(), || {
+        let Some(me) = jstr(&mut env, &me) else { return null_mut() };
         let Some(root) = jstr(&mut env, &root) else { return null_mut() };
-        let trash = opt_path(&mut env, &trash);
         let flat = jstr_array(&mut env, &peers);
         let targets: Vec<Peer> =
             flat.chunks(2).filter(|c| c.len() == 2).map(|c| Peer { name: c[0].clone(), addr: c[1].clone() }).collect();
         let dl = download != 0;
         // Android: gizli klasörler yalnızca Download kapsamında atlanır (Kotlin `NoteSync.local` ile aynı)
-        let sc = Scope { root: PathBuf::from(root), dl, trash, skip_hidden_dirs: dl };
-        let r = sync::run(mode.max(0) as u32, Some(&sc), &targets);
+        let sc = Scope { root: PathBuf::from(root), dl, skip_hidden_dirs: dl };
+        let r = sync::run(&me, Some(&sc), &targets);
         let mut out: Vec<String> = vec![
             r.error.clone().unwrap_or_default(),
             r.peers.to_string(),
             r.sent.to_string(),
             r.got.to_string(),
-            r.deleted.to_string(),
         ];
         out.extend(r.errors.iter().cloned());
         to_jstr_array(&mut env, &out)

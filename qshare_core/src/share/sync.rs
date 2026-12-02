@@ -1,21 +1,27 @@
-//! Klasör eşitleme istemcisi: Link (`.url`/`.txt`) ya da Download (her dosya) klasörünü karşı cihazla karşılaştırır.
+//! Klasör eşitleme istemcisi: Link (`.url`/`.txt`) ya da Download (her dosya) klasörünü karşı cihazla eşitler.
+//!
+//! Düzen (mod yok, silme yok):
+//! * Her cihaz yalnızca KENDİ dosyalarını gönderir; karşı cihazda bu dosyalar **bu cihazın adını taşıyan klasöre** (`<ad>/…`) yazılır.
+//! * Karşı cihazın dosyaları da bu cihazda **onun adını taşıyan klasöre** gelir. Hiçbir yerde dosya silinmez ya da taşınmaz.
+//! * Yalnızca yeni ya da değişmiş dosyalar aktarılır (boyut ve değiştirilme zamanı karşılaştırılır).
+//! * Cihaz klasörleri `.qs-device` işareti taşır; yerel tarama ve manifesto bu klasörleri atlar, böylece başka cihazdan
+//!   gelen kopyalar tekrar yayılmaz.
 //!
 //! Hız tasarımı:
-//! 1. Yerel tarama ile karşı manifesto indirmesi aynı anda yapılır.
-//! 2. Önce tam bir **plan** çıkarılır (gönder / al / klasör aç / sil), sonra toplu yürütülür.
+//! 1. Yerel taramalar ile karşı manifesto indirmeleri aynı anda yapılır.
+//! 2. Önce tam bir **plan** çıkarılır (gönder / al / klasör aç), sonra toplu yürütülür.
 //! 3. Karşı cihaz protokol 2 destekliyorsa (`X-Plan-Proto: 2`) dosyalar ~8 MiB / 512 dosyalık paketlere
 //!    bölünüp en çok 4 paralel bağlantıda tek akışla gider/gelir (`bundle`); desteklemiyorsa (Android)
 //!    dosya başına isteklere paralel olarak geri dönülür.
 //!
-//! Modlar: 0 = iki cihaz aynı olsun (birleştirir; yeni değişiklik tarihi kazanır), 1 = bu cihaza göre
-//! (karşıdaki bu cihazın aynısı olur), 2 = karşıdaki cihaza göre (bu cihaz karşıdakinin aynısı olur).
-//! Silmeler `Scope::trash` boşsa KALICIDIR (macOS Plan), doluysa geri alınabilir bir klasöre taşınır (Android `.onemsiz`).
+//! Tel protokolü: karşıdaki cihaz klasörü `X-Sub: <kodlanmış ad>` başlığıyla seçilir. `GET /m` yanıtındaki `X-Sub: 1`
+//! karşı cihazın bu düzeni bildiğini gösterir (bilmeyen eski sürüm notları kök klasöre yazardı; bu yüzden reddedilir).
 
 use super::bundle;
 use super::client::Conn;
 use super::proto::*;
 use crate::unicode::nfc;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +30,9 @@ use std::path::{Path, PathBuf};
 const WORKERS: usize = 4;
 const CHUNK_BYTES: i64 = 8 << 20;
 const CHUNK_FILES: usize = 512;
+
+/// Cihaz klasörünün içindeki işaret dosyası: bu klasör başka bir cihazdan gelen kopyadır, yeniden yayılmaz.
+pub const DEV_MARK: &str = ".qs-device";
 
 #[derive(Clone, Debug)]
 pub struct Item {
@@ -45,8 +54,6 @@ pub struct Outcome {
     pub peers: u32,
     pub sent: u32,
     pub got: u32,
-    pub deleted: u32,
-    pub mode: u32,
     pub errors: Vec<String>,
     pub error: Option<String>,
 }
@@ -60,21 +67,11 @@ impl Outcome {
         if self.peers == 0 {
             return self.errors.first().cloned().unwrap_or_else(|| l("Açık cihaz bulunamadı", "No open device found"));
         }
-        let (p, s, g, d) = (self.peers, self.sent, self.got, self.deleted);
-        let base = match self.mode {
-            2 => l(
-                &format!("Karşıdaki cihaza göre eşitlendi: {g} alındı, {d} silindi"),
-                &format!("Synced to the other device: {g} received, {d} deleted"),
-            ),
-            1 => l(
-                &format!("Bu cihaz esas alındı: {p} cihaz, {s} gönderildi, {d} silindi"),
-                &format!("This device is now the master: {p} device(s), {s} sent, {d} deleted"),
-            ),
-            _ => l(
-                &format!("Eşitlendi: {p} cihaz, {s} gönderildi, {g} alındı"),
-                &format!("Synced: {p} device(s), {s} sent, {g} received"),
-            ),
-        };
+        let (p, s, g) = (self.peers, self.sent, self.got);
+        let base = l(
+            &format!("Eşitlendi: {p} cihaz, {s} gönderildi, {g} alındı"),
+            &format!("Synced: {p} device(s), {s} sent, {g} received"),
+        );
         match self.errors.first() {
             Some(e) => format!("{base}\n{e}"),
             None => base,
@@ -85,83 +82,54 @@ impl Outcome {
 /// Eşitlemenin çalıştığı klasör ve kuralları.
 /// * Link (`dl == false`): `<ana dizin>/Link`, yalnızca `.url`/`.txt`.
 /// * Download (`dl == true`): İndirilenler, gizli/geçici olmayan her dosya; istekler `X-Root: dl` taşır.
-/// * `trash`: dolu ise silinen öğeler buraya taşınır (Android `.onemsiz`, geri alınabilir); boş ise kalıcı silinir.
 /// * `skip_hidden_dirs`: `.` ile başlayan klasörler taranmaz. macOS Plan: her zaman; Android: yalnızca Download.
 #[derive(Clone, Debug)]
 pub struct Scope {
     pub root: PathBuf,
     pub dl: bool,
-    pub trash: Option<PathBuf>,
     pub skip_hidden_dirs: bool,
 }
 
 impl Scope {
-    /// macOS Plan'ın Link kapsamı: yalnızca `.url`/`.txt`, gizli klasörler atlanır, silme kalıcıdır.
+    /// macOS Plan'ın Link kapsamı: yalnızca `.url`/`.txt`, gizli klasörler atlanır.
     pub fn link(root: impl Into<PathBuf>) -> Scope {
-        Scope { root: root.into(), dl: false, trash: None, skip_hidden_dirs: true }
+        Scope { root: root.into(), dl: false, skip_hidden_dirs: true }
     }
 
     pub fn resolve(&self, rel: &str, dir: bool) -> Option<PathBuf> {
         resolve_scoped(rel, &self.root, dir, self.dl)
     }
 
-    /// Karşı cihaza giden isteklere eklenen başlık satırı.
-    pub fn hdr(&self) -> &'static str {
-        if self.dl { "X-Root: dl\r\n" } else { "" }
+    /// Aynı kuralları koruyan, kökü `alt` cihaz klasörü olan kapsam.
+    pub fn sub(&self, alt: &str) -> Scope {
+        Scope { root: self.root.join(alt), ..self.clone() }
     }
 
-    /// Silme: `trash` varsa oraya taşır, yoksa kalıcı siler.
-    pub fn remove(&self, p: &Path) -> io::Result<()> {
-        match &self.trash {
-            Some(t) => move_to_trash(p, t),
-            None => remove_any(p),
+    /// Karşı cihaza giden isteklere eklenen başlık satırları: `X-Root` (Download) ve `X-Sub` (karşıdaki cihaz klasörü).
+    pub fn hdr(&self, sub: Option<&str>) -> String {
+        let mut h = String::new();
+        if self.dl {
+            h.push_str("X-Root: dl\r\n");
         }
+        if let Some(s) = sub {
+            h.push_str(&format!("X-Sub: {}\r\n", enc(s)));
+        }
+        h
     }
 }
 
-/// Android `moveToOnemsiz`: öğeyi `trash` klasörüne (`.nomedia` ile) taşır; aynı ad varsa `ad_1`, `ad_2`…
-pub fn move_to_trash(p: &Path, trash: &Path) -> io::Result<()> {
-    fs::create_dir_all(trash)?;
-    let _ = OpenOptions::new().write(true).create(true).open(trash.join(".nomedia"));
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("f");
-    let t = unique_us(trash, name);
-    if fs::rename(p, &t).is_ok() {
-        return Ok(());
-    }
-    // Başka bölümdeyse kopyala, başarılıysa kaynağı sil
-    if p.is_dir() {
-        if copy_dir(p, &t).is_ok() {
-            fs::remove_dir_all(p)
-        } else {
-            let _ = fs::remove_dir_all(&t);
-            Err(io::Error::new(io::ErrorKind::Other, "move failed"))
-        }
-    } else {
-        fs::copy(p, &t)?;
-        if let Ok(m) = fs::metadata(p).and_then(|m| m.modified()) {
-            if let Ok(f) = OpenOptions::new().write(true).open(&t) {
-                let _ = f.set_modified(m);
-            }
-        }
-        if fs::remove_file(p).is_ok() {
-            Ok(())
-        } else {
-            let _ = fs::remove_file(&t);
-            Err(io::Error::new(io::ErrorKind::Other, "move failed"))
-        }
-    }
+/// Cihaz adından klasör adı: tek bir güvenli yol bölümü (yol ayırıcıları, `..`, geçersiz karakterler temizlenir; NFC).
+/// İki uç da aynı işlevi kullanır, böylece aynı ad aynı klasöre çıkar.
+pub fn dev_dir(name: &str) -> String {
+    nfc(clean_name(name.trim()).trim())
 }
 
-fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir_all(to)?;
-    for e in fs::read_dir(from)? {
-        let e = e?;
-        let dst = to.join(e.file_name());
-        if e.file_type()?.is_dir() {
-            copy_dir(&e.path(), &dst)?;
-        } else {
-            fs::copy(e.path(), &dst)?;
-        }
+/// Cihaz klasörünü (ve içindeki `.qs-device` işaretini) hazırlar.
+pub fn ensure_dev_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let mark = dir.join(DEV_MARK);
+    if !mark.exists() {
+        fs::write(mark, b"")?;
     }
     Ok(())
 }
@@ -173,7 +141,8 @@ pub fn ms(t: i64) -> i64 {
 
 // ---------- Yerel ağaç ----------
 
-/// Yerel ağaç: göreli yol → öğe (yollar NFC; iki platformda aynı yazım). Gizli klasörler `skip_hidden_dirs`'e göre atlanır.
+/// Bu cihazın KENDİ ağacı: göreli yol → öğe (yollar NFC; iki platformda aynı yazım). Gizli klasörler `skip_hidden_dirs`'e göre,
+/// başka cihazlardan alınan kopyalar (içinde `.qs-device` olan klasörler) her zaman atlanır.
 pub fn local(sc: &Scope) -> HashMap<String, Item> {
     let mut out = HashMap::new();
     walk(&sc.root, "", 0, sc, &mut out);
@@ -192,6 +161,9 @@ fn walk(d: &Path, prefix: &str, depth: usize, sc: &Scope, out: &mut HashMap<Stri
         let rel = format!("{prefix}{name}");
         if ft.is_dir() {
             if sc.skip_hidden_dirs && name.starts_with('.') {
+                continue;
+            }
+            if e.path().join(DEV_MARK).exists() {
                 continue;
             }
             out.insert(rel.clone(), Item { rel: rel.clone(), dir: true, size: 0, mtime: 0 });
@@ -231,9 +203,10 @@ fn status_err(rel: &str, what: &str) -> ShareError {
     ShareError(format!("{rel}: {what}"))
 }
 
-pub fn fetch_manifest(p: &Peer, sc: &Scope) -> Result<Manifest> {
+/// `hdr`: isteğe eklenen başlıklar (`Scope::hdr`); `X-Sub` varsa karşıdaki o cihaz klasörünün manifestosu gelir.
+pub fn fetch_manifest(p: &Peer, dl: bool, hdr: &str) -> Result<Manifest> {
     let mut c = Conn::connect(&p.addr)?;
-    c.send(format!("GET /m HTTP/1.1\r\nHost: qs\r\n{}Connection: close\r\n\r\n", sc.hdr()).as_bytes())?;
+    c.send(format!("GET /m HTTP/1.1\r\nHost: qs\r\n{hdr}Connection: close\r\n\r\n").as_bytes())?;
     let h = c.read_head()?;
     if h.status() != 200 {
         let code = h.status();
@@ -242,14 +215,20 @@ pub fn fetch_manifest(p: &Peer, sc: &Scope) -> Result<Manifest> {
             &format!("the other device does not support Link sync (code {code}); update the app there"),
         );
     }
-    if sc.dl && h.header("x-root") != Some("dl") {
+    if h.header("x-sub") != Some("1") {
+        return err(
+            "karşı cihaz cihaz-klasörü eşitlemesini desteklemiyor; orada uygulamayı güncelleyin",
+            "the other device does not support per-device folder sync; update the app there",
+        );
+    }
+    if dl && h.header("x-root") != Some("dl") {
         return err(
             "karşı cihaz Download eşitlemesini desteklemiyor; orada uygulamayı güncelleyin",
             "the other device does not support Download sync; update the app there",
         );
     }
     // Download eşitlemesi yalnızca eski (dosya başına) protokolle yürür
-    let proto = if sc.dl { 1 } else { h.header("x-plan-proto").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1) };
+    let proto = if dl { 1 } else { h.header("x-plan-proto").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1) };
     let len = h.header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(8 << 20);
     let mut data = Vec::with_capacity(len);
     c.read_body(len, &mut |b| {
@@ -286,13 +265,14 @@ pub fn fetch_manifest(p: &Peer, sc: &Scope) -> Result<Manifest> {
 
 // ---------- Eski protokol (dosya başına istek; Android uyumu) ----------
 
-fn pull(p: &Peer, it: &Item, sc: &Scope, raw: &HashMap<String, String>) -> Result<()> {
+/// `sc`: dosyanın yazılacağı yerel kapsam (karşı cihazın klasörü); `hdr`: karşıya giden başlıklar (`X-Root`).
+fn pull(p: &Peer, it: &Item, sc: &Scope, raw: &HashMap<String, String>, hdr: &str) -> Result<()> {
     let Some(dest) = sc.resolve(&it.rel, false) else { return Ok(()) };
     let parent = dest.parent().unwrap_or(sc.root.as_path()).to_path_buf();
     fs::create_dir_all(&parent)?;
     let mut c = Conn::connect(&p.addr)?;
     let wire = raw.get(&it.rel).unwrap_or(&it.rel);
-    c.send(format!("GET /f HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\n{}Connection: close\r\n\r\n", enc(wire), sc.hdr()).as_bytes())?;
+    c.send(format!("GET /f HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\n{hdr}Connection: close\r\n\r\n", enc(wire)).as_bytes())?;
     let h = c.read_head()?;
     if h.status() != 200 {
         return Err(status_err(&it.rel, &h.status().to_string()));
@@ -330,7 +310,8 @@ fn pull(p: &Peer, it: &Item, sc: &Scope, raw: &HashMap<String, String>) -> Resul
     Ok(())
 }
 
-fn push(p: &Peer, it: &Item, sc: &Scope) -> Result<()> {
+/// `sc`: dosyanın okunduğu yerel kapsam (kendi ağacımız); `hdr`: karşıya giden başlıklar (`X-Root`, `X-Sub`).
+fn push(p: &Peer, it: &Item, sc: &Scope, hdr: &str) -> Result<()> {
     let Some(f) = sc.resolve(&it.rel, false) else { return Ok(()) };
     let md = fs::metadata(&f)?;
     let len = md.len();
@@ -340,7 +321,7 @@ fn push(p: &Peer, it: &Item, sc: &Scope) -> Result<()> {
         "POST /u HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\nX-Sync: 1\r\nX-Mtime: {}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n",
         enc(&it.rel),
         mt,
-        sc.hdr(),
+        hdr,
         len
     );
     c.send(head.as_bytes())?;
@@ -365,29 +346,11 @@ fn push(p: &Peer, it: &Item, sc: &Scope) -> Result<()> {
     Ok(())
 }
 
-fn mkdir_remote(p: &Peer, rel: &str, sc: &Scope) -> Result<()> {
+fn mkdir_remote(p: &Peer, rel: &str, hdr: &str) -> Result<()> {
     let mut c = Conn::connect(&p.addr)?;
-    c.send(format!("POST /d HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n", enc(rel), sc.hdr()).as_bytes())?;
+    c.send(format!("POST /d HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\n{hdr}Content-Length: 0\r\nConnection: close\r\n\r\n", enc(rel)).as_bytes())?;
     if c.read_head()?.status() != 200 {
         return Err(status_err(rel, "mkdir"));
-    }
-    Ok(())
-}
-
-fn delete_remote(p: &Peer, rel: &str, dir: bool, sc: &Scope) -> Result<()> {
-    // Bilerek DELETE ve Content-Length yok: bu özelliği bilmeyen eski sürüm isteği reddeder (boş dosya oluşturmaz).
-    let mut c = Conn::connect(&p.addr)?;
-    c.send(
-        format!(
-            "DELETE /x HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\nX-Dir: {}\r\n{}Connection: close\r\n\r\n",
-            enc(rel),
-            if dir { 1 } else { 0 },
-            sc.hdr()
-        )
-        .as_bytes(),
-    )?;
-    if c.read_head()?.status() != 200 {
-        return Err(status_err(rel, &l("silinemedi / eski sürüm", "could not delete / old version")));
     }
     Ok(())
 }
@@ -414,9 +377,9 @@ fn chunks(items: &[Item]) -> Vec<Vec<Item>> {
 }
 
 /// Paketi tek akışta gönderir. Dönüş: (pakette dosya sayısı, karşıda yazılamayan kayıt sayısı).
-fn push_bundle(p: &Peer, chunk: &[Item], root: &Path) -> Result<(u32, u32)> {
+fn push_bundle(p: &Peer, chunk: &[Item], root: &Path, hdr: &str) -> Result<(u32, u32)> {
     let mut c = Conn::connect(&p.addr)?;
-    c.send(b"POST /b HTTP/1.1\r\nHost: qs\r\nX-Plan: 2\r\nConnection: close\r\n\r\n")?;
+    c.send(format!("POST /b HTTP/1.1\r\nHost: qs\r\nX-Plan: 2\r\n{hdr}Connection: close\r\n\r\n").as_bytes())?;
     {
         let mut w = BufWriter::with_capacity(1 << 20, c.stream_mut());
         bundle::send_items(&mut w, root, chunk)?;
@@ -455,8 +418,6 @@ struct Plan {
     pull: Vec<Item>,
     mk_remote: Vec<Item>,
     mk_local: Vec<String>,
-    del_remote: Vec<(String, bool)>,
-    del_local: Vec<(String, bool)>,
 }
 
 /// Üst klasörler önce: önce `/` sayısı, sonra ad.
@@ -469,113 +430,22 @@ fn ordered<'a>(keys: impl IntoIterator<Item = &'a String>) -> Vec<String> {
     v
 }
 
-fn in_gone(gone: &[String], k: &str) -> bool {
-    gone.iter().any(|g| k.starts_with(&format!("{g}/")))
-}
-
-fn plan_merge(loc: &HashMap<String, Item>, remote: &HashMap<String, Item>) -> Plan {
-    let mut pl = Plan::default();
-    let keys: HashSet<&String> = loc.keys().chain(remote.keys()).collect();
-    for k in ordered(keys) {
-        let (l_, r_) = (loc.get(&k), remote.get(&k));
-        if l_.or(r_).map(|x| x.dir) == Some(true) {
-            match (l_, r_) {
-                (None, _) => pl.mk_local.push(k),
-                (Some(l), None) => pl.mk_remote.push(l.clone()),
-                _ => {}
+/// `src` ağacındaki, `have` ağacında olmayan ya da farklı olan öğeler: (açılacak klasörler, aktarılacak dosyalar).
+/// `src` kaynağın KENDİ verisidir (esas odur); `have` hedefteki cihaz klasörünün o anki hâlidir. Hiçbir şey silinmez.
+fn plan_copy(src: &HashMap<String, Item>, have: &HashMap<String, Item>) -> (Vec<Item>, Vec<Item>) {
+    let (mut dirs, mut files) = (Vec::new(), Vec::new());
+    for k in ordered(src.keys()) {
+        let s = &src[&k];
+        let h = have.get(&k).filter(|h| h.dir == s.dir);
+        if s.dir {
+            if h.is_none() {
+                dirs.push(s.clone());
             }
-            continue;
-        }
-        match (l_, r_) {
-            (Some(l), Some(r)) => {
-                if l.mtime - r.mtime > TOL_MS {
-                    pl.push.push(l.clone());
-                } else if r.mtime - l.mtime > TOL_MS {
-                    pl.pull.push(r.clone());
-                }
-            }
-            (Some(l), None) => pl.push.push(l.clone()),
-            (None, Some(r)) => pl.pull.push(r.clone()),
-            (None, None) => {}
+        } else if h.map_or(true, |h| h.size != s.size || (s.mtime - h.mtime).abs() > TOL_MS) {
+            files.push(s.clone());
         }
     }
-    pl
-}
-
-/// Mod 1: karşı cihaz bu cihazın aynısı olur.
-fn plan_mirror_remote(loc: &HashMap<String, Item>, remote: &HashMap<String, Item>) -> Plan {
-    let mut pl = Plan::default();
-    let mut gone: Vec<String> = Vec::new();
-    let stale: Vec<String> = remote
-        .iter()
-        .filter(|(k, r)| loc.get(*k).map_or(true, |l| l.dir != r.dir))
-        .map(|(k, _)| k.clone())
-        .collect();
-    for k in ordered(&stale) {
-        if in_gone(&gone, &k) {
-            continue;
-        }
-        let r = &remote[&k];
-        pl.del_remote.push((k.clone(), r.dir));
-        if r.dir {
-            gone.push(k);
-        }
-    }
-    for k in ordered(loc.keys()) {
-        let l = &loc[&k];
-        let mut r = remote.get(&k);
-        if let Some(x) = r {
-            if x.dir != l.dir || gone.contains(&k) {
-                r = None;
-            }
-        }
-        if l.dir {
-            if r.is_none() {
-                pl.mk_remote.push(l.clone());
-            }
-        } else if r.map_or(true, |r| r.size != l.size || (l.mtime - r.mtime).abs() > TOL_MS) {
-            pl.push.push(l.clone());
-        }
-    }
-    pl
-}
-
-/// Mod 2: bu cihaz karşıdakinin aynısı olur.
-fn plan_mirror_local(loc: &HashMap<String, Item>, remote: &HashMap<String, Item>) -> Plan {
-    let mut pl = Plan::default();
-    let mut gone: Vec<String> = Vec::new();
-    let stale: Vec<String> = loc
-        .iter()
-        .filter(|(k, l)| remote.get(*k).map_or(true, |r| r.dir != l.dir))
-        .map(|(k, _)| k.clone())
-        .collect();
-    for k in ordered(&stale) {
-        if in_gone(&gone, &k) {
-            continue;
-        }
-        let l = &loc[&k];
-        pl.del_local.push((k.clone(), l.dir));
-        if l.dir {
-            gone.push(k);
-        }
-    }
-    for k in ordered(remote.keys()) {
-        let r = &remote[&k];
-        let mut l = loc.get(&k);
-        if let Some(x) = l {
-            if x.dir != r.dir || gone.contains(&k) {
-                l = None;
-            }
-        }
-        if r.dir {
-            if l.is_none() {
-                pl.mk_local.push(k);
-            }
-        } else if l.map_or(true, |l| l.size != r.size || (l.mtime - r.mtime).abs() > TOL_MS) {
-            pl.pull.push(r.clone());
-        }
-    }
-    pl
+    (dirs, files)
 }
 
 // ---------- Yürütme ----------
@@ -590,41 +460,44 @@ fn note_fail(errs: &mut Vec<String>, peer: &str, fail: u32) {
     }
 }
 
-/// Planı uygular; (gönderilen, alınan, silinen) döndürür. Hatalar `errs`'e eklenir, işlem sürer.
-fn execute(p: &Peer, proto: u8, sc: &Scope, raw: &HashMap<String, String>, plan: &Plan, errs: &mut Vec<String>) -> (u32, u32, u32) {
-    let (mut sent, mut got, mut deleted) = (0u32, 0u32, 0u32);
+/// Planı uygular; (gönderilen, alınan) döndürür. Hatalar `errs`'e eklenir, işlem sürer.
+/// * `own`: bu cihazın kendi kapsamı (gönderilenler buradan okunur).
+/// * `theirs`: bu cihazdaki karşı cihaz klasörü (alınanlar buraya yazılır).
+/// * `hdr_own` / `hdr_sub`: karşıya giden başlıklar; ilki karşının kendi verisi, ikincisi karşıdaki bizim klasörümüz (`X-Sub`).
+fn execute(
+    p: &Peer,
+    proto: u8,
+    own: &Scope,
+    theirs: &Scope,
+    raw: &HashMap<String, String>,
+    hdr_own: &str,
+    hdr_sub: &str,
+    plan: &Plan,
+    errs: &mut Vec<String>,
+) -> (u32, u32) {
+    let (mut sent, mut got) = (0u32, 0u32);
 
-    // 1) Silmeler (Android'de `sc.trash` doluysa geri alınabilir: .onemsiz klasörüne taşınır)
-    for (rel, dir) in &plan.del_remote {
-        match delete_remote(p, raw.get(rel).map(|x| x.as_str()).unwrap_or(rel.as_str()), *dir, sc) {
-            Ok(()) => deleted += 1,
-            Err(e) => note(errs, &p.name, e),
+    // 1) Yerel klasörler (karşı cihazın klasörü altında)
+    if !plan.pull.is_empty() || !plan.mk_local.is_empty() {
+        if let Err(e) = ensure_dev_dir(&theirs.root) {
+            note(errs, &p.name, e);
+            return (sent, got);
         }
     }
-    for (rel, dir) in &plan.del_local {
-        if let Some(f) = sc.resolve(rel, *dir) {
-            match if f.exists() { sc.remove(&f) } else { Ok(()) } {
-                Ok(()) => deleted += 1,
-                Err(e) => note(errs, &p.name, e),
-            }
-        }
-    }
-
-    // 2) Yerel klasörler
     for d in &plan.mk_local {
-        if let Some(dir) = sc.resolve(d, true) {
+        if let Some(dir) = theirs.resolve(d, true) {
             if let Err(e) = fs::create_dir_all(dir) {
                 note(errs, &p.name, e);
             }
         }
     }
 
-    // 3) Gönder
+    // 2) Gönder (karşıda bizim adımızı taşıyan klasöre)
     if proto >= bundle::PROTO {
         let mut items = plan.mk_remote.clone(); // klasörler önce
         items.extend(plan.push.iter().cloned());
         let cs = chunks(&items);
-        for r in par_map(&cs, WORKERS, &|c: &Vec<Item>| push_bundle(p, c, &sc.root)) {
+        for r in par_map(&cs, WORKERS, &|c: &Vec<Item>| push_bundle(p, c, &own.root, hdr_sub)) {
             match r {
                 Ok((files, fail)) => {
                     sent += files.saturating_sub(fail);
@@ -635,11 +508,11 @@ fn execute(p: &Peer, proto: u8, sc: &Scope, raw: &HashMap<String, String>, plan:
         }
     } else {
         for d in &plan.mk_remote {
-            if let Err(e) = mkdir_remote(p, &d.rel, sc) {
+            if let Err(e) = mkdir_remote(p, &d.rel, hdr_sub) {
                 note(errs, &p.name, e);
             }
         }
-        for r in par_map(&plan.push, WORKERS, &|it: &Item| push(p, it, sc)) {
+        for r in par_map(&plan.push, WORKERS, &|it: &Item| push(p, it, own, hdr_sub)) {
             match r {
                 Ok(()) => sent += 1,
                 Err(e) => note(errs, &p.name, e),
@@ -647,10 +520,10 @@ fn execute(p: &Peer, proto: u8, sc: &Scope, raw: &HashMap<String, String>, plan:
         }
     }
 
-    // 4) Al
+    // 3) Al (karşının kendi verisi, bizdeki onun adlı klasöre)
     if proto >= bundle::PROTO {
         let cs = chunks(&plan.pull);
-        for r in par_map(&cs, WORKERS, &|c: &Vec<Item>| pull_bundle(p, c, &sc.root)) {
+        for r in par_map(&cs, WORKERS, &|c: &Vec<Item>| pull_bundle(p, c, &theirs.root)) {
             match r {
                 Ok((files, fail)) => {
                     got += files;
@@ -660,20 +533,20 @@ fn execute(p: &Peer, proto: u8, sc: &Scope, raw: &HashMap<String, String>, plan:
             }
         }
     } else {
-        for r in par_map(&plan.pull, WORKERS, &|it: &Item| pull(p, it, sc, raw)) {
+        for r in par_map(&plan.pull, WORKERS, &|it: &Item| pull(p, it, theirs, raw, hdr_own)) {
             match r {
                 Ok(()) => got += 1,
                 Err(e) => note(errs, &p.name, e),
             }
         }
     }
-    (sent, got, deleted)
+    (sent, got)
 }
 
 /// Seçilen cihazlarla eşitler (ağ + disk; arka plan iş parçacığında çağrılmalı).
-/// mode: 0 = iki cihazda aynı olsun, 1 = bu cihaza göre, 2 = karşıdaki cihaza göre (ilk seçilen).
-pub fn run(mode: u32, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
-    let mut res = Outcome { mode, ..Default::default() };
+/// `me`: bu cihazın ağda yayınlanan adı; karşı cihazlarda bu adla bir klasör açılır.
+pub fn run(me: &str, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
+    let mut res = Outcome::default();
     let Some(sc) = scope else {
         res.error = Some(l("Link klasörü yok", "no Link folder"));
         return res;
@@ -682,26 +555,29 @@ pub fn run(mode: u32, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
         res.error = Some(l("cihaz seçilmedi", "no device selected"));
         return res;
     }
-    let list: &[Peer] = if mode == 2 { &targets[..1] } else { targets };
-    for p in list {
+    let me_dir = dev_dir(me);
+    for p in targets {
         let mut errs = Vec::new();
         let r: Result<()> = (|| {
-            // Yerel tarama ile manifesto indirme paralel
-            let (loc, m) = std::thread::scope(|s| {
-                let h = s.spawn(|| local(sc));
-                let m = fetch_manifest(p, sc);
-                (h.join().unwrap_or_default(), m)
+            let theirs = sc.sub(&dev_dir(&p.name)); // bizdeki karşı cihaz klasörü
+            let hdr_own = sc.hdr(None); // karşının kendi verisi
+            let hdr_sub = sc.hdr(Some(&me_dir)); // karşıdaki bizim klasörümüz
+            // İki yerel tarama ile iki manifesto indirme aynı anda
+            let (loc, have_loc, m_sub, m_own) = std::thread::scope(|s| {
+                let h1 = s.spawn(|| local(sc));
+                let h2 = s.spawn(|| local(&theirs));
+                let h3 = s.spawn(|| fetch_manifest(p, sc.dl, &hdr_sub));
+                let own = fetch_manifest(p, sc.dl, &hdr_own);
+                let sub = h3.join().unwrap_or_else(|_| Err(ShareError("panic".to_string())));
+                (h1.join().unwrap_or_default(), h2.join().unwrap_or_default(), sub, own)
             });
-            let m = m?;
-            let plan = match mode {
-                1 => plan_mirror_remote(&loc, &m.items),
-                2 => plan_mirror_local(&loc, &m.items),
-                _ => plan_merge(&loc, &m.items),
-            };
-            let (s, g, d) = execute(p, m.proto, sc, &m.raw, &plan, &mut errs);
+            let (m_own, m_sub) = (m_own?, m_sub?);
+            let (mk_remote, push) = plan_copy(&loc, &m_sub.items);
+            let (mk_local, pull) = plan_copy(&m_own.items, &have_loc);
+            let plan = Plan { push, pull, mk_remote, mk_local: mk_local.into_iter().map(|i| i.rel).collect() };
+            let (s, g) = execute(p, m_own.proto, sc, &theirs, &m_own.raw, &hdr_own, &hdr_sub, &plan, &mut errs);
             res.sent += s;
             res.got += g;
-            res.deleted += d;
             Ok(())
         })();
         res.errors.append(&mut errs);

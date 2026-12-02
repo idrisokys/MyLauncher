@@ -9,6 +9,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -19,6 +20,7 @@ import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.ShortcutQuery
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
@@ -103,9 +105,25 @@ class MainActivity : Activity() {
     /** Arama satırının sağındaki düğmelerin eylemleri (Google · Yandex · Play Store). */
     class WebActions(val google: () -> Unit, val yandex: () -> Unit, val play: () -> Unit, val notes: () -> Unit)
 
+    /**
+     * Listede gösterilen bir uygulama girişi.
+     * Normal uygulamalar LauncherApps'ten (CATEGORY_LAUNCHER), Android TV uygulamaları ise
+     * PackageManager'dan (CATEGORY_LEANBACK_LAUNCHER) gelir; LauncherApps TV-only uygulamaları döndürmez.
+     */
+    private class AppEntry(
+        val componentName: ComponentName,
+        val label: String,
+        private val info: LauncherActivityInfo?,
+        private val tvInfo: ResolveInfo?,
+        val tv: Boolean
+    ) {
+        fun icon(pm: PackageManager): Drawable? =
+            if (info != null) info.getBadgedIcon(0) else tvInfo?.loadIcon(pm)
+    }
+
     /** Arka planda hazırlanan, ana thread'e hazır halde teslim edilen uygulama listesi. */
     private class Snapshot(
-        val apps: LinkedHashMap<String, LauncherActivityInfo>,
+        val apps: LinkedHashMap<String, AppEntry>,
         val labels: HashMap<String, String>,   // uygulama adları (arka planda okunur)
         val norms: HashMap<String, String>,    // arama için sadeleştirilmiş adlar
         val newIcons: Map<String, Bitmap>
@@ -116,7 +134,7 @@ class MainActivity : Activity() {
     private val me: UserHandle = Process.myUserHandle()
 
     // Bu koleksiyonlara YALNIZCA ana thread dokunur.
-    private val apps = LinkedHashMap<String, LauncherActivityInfo>()   // "app:<component>"
+    private val apps = LinkedHashMap<String, AppEntry>()   // "app:<component>"
     private val folders = LinkedHashMap<String, Folder>()              // "folder:<uuid>"
     private val shortcuts = LinkedHashMap<String, Sc>()                // "sc:<pkg>/<id>"
     private val order = mutableListOf<String>()                        // olması gereken sıra
@@ -1735,6 +1753,11 @@ class MainActivity : Activity() {
                 key.startsWith("app:") -> {
                     val a = apps[key] ?: return
                     if (a.componentName.className == MainActivity::class.java.name) openDefaultLauncherSettings()
+                    else if (a.tv) startActivity(
+                        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                            .setComponent(a.componentName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                    )
                     else launcherApps.startMainActivity(a.componentName, me, null, null)
                 }
                 key.startsWith("sc:") -> {
@@ -1871,22 +1894,38 @@ class MainActivity : Activity() {
         worker.execute {
             var snap: Snapshot? = null
             try {
-                val list = launcherApps.getActivityList(null, me)
+                val entries = ArrayList<AppEntry>()
+                launcherApps.getActivityList(null, me)?.forEach { a ->
+                    val l = try { a.label.toString() } catch (e: Exception) { "" }
+                    entries.add(AppEntry(a.componentName, l, a, null, false))
+                }
+                // Android TV uygulamaları (yalnızca LEANBACK_LAUNCHER girişi olanlar) LauncherApps'te çıkmaz;
+                // PackageManager'dan ayrıca eklenir. Normal girişi zaten listede olan paketler tekrarlanmaz.
+                try {
+                    val have = entries.mapTo(HashSet()) { it.componentName.packageName }
+                    val tvIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                    for (ri in packageManager.queryIntentActivities(tvIntent, 0)) {
+                        val ai = ri.activityInfo ?: continue
+                        if (!ai.exported && ai.packageName != packageName) continue
+                        if (!have.add(ai.packageName)) continue
+                        val l = try { ri.loadLabel(packageManager).toString() } catch (e: Exception) { "" }
+                        entries.add(AppEntry(ComponentName(ai.packageName, ai.name), l, null, ri, true))
+                    }
+                } catch (e: Exception) { }
                 // Sistem geçici olarak boş liste dönerse (kilit açılırken vb.) düzeni silmemek için yok say.
-                if (!list.isNullOrEmpty()) {
-                    val map = LinkedHashMap<String, LauncherActivityInfo>(list.size * 2)
-                    val lbls = HashMap<String, String>(list.size * 2)
-                    val norms = HashMap<String, String>(list.size * 2)
-                    val todo = ArrayList<Pair<String, LauncherActivityInfo>>()
-                    for (a in list) {
+                if (entries.isNotEmpty()) {
+                    val map = LinkedHashMap<String, AppEntry>(entries.size * 2)
+                    val lbls = HashMap<String, String>(entries.size * 2)
+                    val norms = HashMap<String, String>(entries.size * 2)
+                    val todo = ArrayList<Pair<String, AppEntry>>()
+                    for (a in entries) {
                         val k = "app:" + a.componentName.flattenToString()
                         val dup = map.containsKey(k)
                         map[k] = a
                         if (dup) continue
-                        // Ad okuma ve sadeleştirme burada (arka planda) yapılır; ana thread'de kaynak okunmaz.
-                        val l = try { a.label.toString() } catch (e: Exception) { "" }
-                        lbls[k] = l
-                        norms[k] = fold(l)
+                        // Ad sadeleştirme burada (arka planda) yapılır; ana thread'de kaynak okunmaz.
+                        lbls[k] = a.label
+                        norms[k] = fold(a.label)
                         if (k !in known) todo.add(k to a)
                     }
                     val icons = HashMap<String, Bitmap>()
@@ -1894,7 +1933,7 @@ class MainActivity : Activity() {
                         // Çok simge varsa (ilk açılış) çekirdeklere paylaştır
                         val futures = todo.map { (k, a) ->
                             iconPool.submit(Callable<Pair<String, Bitmap>?> {
-                                try { k to renderIcon(a.getBadgedIcon(0), size) } catch (e: Exception) { null }
+                                try { a.icon(packageManager)?.let { k to renderIcon(it, size) } } catch (e: Exception) { null }
                             })
                         }
                         for (f in futures) {
@@ -1902,7 +1941,7 @@ class MainActivity : Activity() {
                         }
                     } else {
                         for ((k, a) in todo) {
-                            try { icons[k] = renderIcon(a.getBadgedIcon(0), size) } catch (e: Exception) { }
+                            try { a.icon(packageManager)?.let { icons[k] = renderIcon(it, size) } } catch (e: Exception) { }
                         }
                     }
                     for (s in scs) {

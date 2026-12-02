@@ -709,12 +709,32 @@ class MainActivity : Activity() {
                 topMargin = dp(3); bottomMargin = dp(3); marginStart = dp(10); marginEnd = dp(10)
             })
 
+        row("Link klasörünün konumu", R.drawable.ic_menu_link_folder) { pickLinkFolder() }
         row("Düzeni yedekle", R.drawable.ic_menu_backup) { backupLayout() }
         row("Düzeni geri al", R.drawable.ic_menu_restore) { confirmRestore() }
         row("Ayarlar", R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
 
 
         pw.showAsDropDown(anchor, 0, dp(4), Gravity.END)
+    }
+
+    // ---------- Link klasörü konumu ----------
+    /** Sistemin klasör seçicisi açılır; seçilen klasör yeni Link klasörü olur (içerik taşınmaz). */
+    private fun pickLinkFolder() {
+        if (!Store.hasAccess(this)) { toast("Tüm dosyalara erişim izni gerekli"); return }
+        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_LINKDIR) }
+        catch (e: Exception) { toast("Klasör seçici açılamadı") }
+    }
+
+    /** Seçilen klasör (ağaç Uri'si) dahili depolamadaysa ana dizine göre yolunu kaydeder. */
+    private fun onLinkFolderPicked(uri: Uri) {
+        val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { null }
+        val rel = if (id != null && id.startsWith("primary:")) id.removePrefix("primary:").trim('/') else null
+        when {
+            rel == null -> toast("Yalnızca dahili depolamadaki klasörler seçilebilir")
+            rel.isEmpty() -> toast("Bir klasör seçin")
+            else -> { Store.setCustomRel(rel); Store.root(this); toast("Link klasörü: /$rel") }
+        }
     }
 
     // ---------- Düzen yedekleme / geri yükleme ----------
@@ -733,6 +753,7 @@ class MainActivity : Activity() {
                 .put("order", JSONArray(order))
                 .put("folders", fo)
                 .put("shortcuts", so)
+                .put("linkDir", Store.customRel())
                 .put("filesPins", JSONArray(
                     (getSharedPreferences("files", 0).getString("hpins", "") ?: "").split("\n").filter { it.isNotEmpty() }))
                 .toString(2)
@@ -776,6 +797,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
         if (req == github.idrisokys.myl.common.FirstSetup.REQ_HOME) return
+        if (req == REQ_LINKDIR) { if (res == RESULT_OK) data?.data?.let { onLinkFolderPicked(it) }; return }
         if (req == REQ_SEND) { sendPopup?.onPicked(if (res == RESULT_OK) data else null); return }
         if (req == REQ_WALLPAPER) {
             if (res != RESULT_OK) return
@@ -814,6 +836,7 @@ class MainActivity : Activity() {
                     scs[k] = Sc(x.getString("p"), x.getString("i"), x.getString("l"))
                 }
             }
+            if (o.has("linkDir")) Store.setCustomRel(o.optString("linkDir", ""))
             // Dosyalarım ana ekranındaki iğneli öğeler (eski yedeklerde yoksa mevcut iğneler korunur)
             if (o.has("filesPins")) {
                 val fp = o.getJSONArray("filesPins")
@@ -1118,6 +1141,7 @@ class MainActivity : Activity() {
         const val LAYOUT_FILE = "myl-duzen.json"   // <ana dizin>/Link içinde sabit ad: kaydet hep bunun üzerine yazar
         const val REQ_WALLPAPER = 4
         const val REQ_SEND = 5
+        const val REQ_LINKDIR = 6
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2
         const val ACTIVE_RED = 0xCC8B0000.toInt()   // koyu kırmızı: düzenleme modu ve Hızlı Paylaş açıkken

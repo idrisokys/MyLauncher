@@ -58,11 +58,39 @@ object Store {
     /** Ekleme alanı sınırı: bundan uzun metin (tek parça link hariç) .txt dosyası olur. */
     const val ADD_MAX = 116
 
-    /** Veri klasörü (<ana dizin>/Link). Diskte link / Link / LINK gibi farklı yazılmış olabilir; var olan yazım kullanılır. */
-    fun dataDir(): File {
-        val base = Environment.getExternalStorageDirectory()
+    private const val PREFS = "myl"
+    private const val KEY_DIR = "link_dir"   // ana dizine göre göreli yol; boş = varsayılan (Link)
+
+    @Volatile private var appCtx: Context? = null
+    /** Uygulama sürecinin başında (MylApp) çağrılır; dataDir() her giriş noktasında seçilen konumu bilsin diye. */
+    fun init(ctx: Context) { appCtx = ctx.applicationContext }
+
+    /** Seçilen özel konumun ana dizine göre yolu (örn. "Documents/Link"); yoksa "". */
+    fun customRel(): String =
+        try { appCtx?.getSharedPreferences(PREFS, 0)?.getString(KEY_DIR, "")?.trim('/')?.trim().orEmpty() } catch (e: Exception) { "" }
+
+    /** Link klasörünün konumunu ayarlar ("" = varsayılana dön). İçerik taşınmaz. */
+    fun setCustomRel(rel: String) {
+        appCtx?.getSharedPreferences(PREFS, 0)?.edit()?.putString(KEY_DIR, rel.trim('/').trim())?.apply()
+    }
+
+    /** Kullanıcının seçtiği özel konum; yoksa ya da geçersizse null (varsayılan <ana dizin>/Link kullanılır). */
+    private fun custom(base: File): File? = try {
+        val rel = customRel()
+        if (rel.isEmpty()) null
+        else File(base, rel).takeIf { it.canonicalPath.startsWith(base.canonicalPath + File.separator) }
+    } catch (e: Exception) { null }
+
+    /** Varsayılan konum (<ana dizin>/Link). Diskte link / Link / LINK gibi farklı yazılmış olabilir; var olan yazım kullanılır. */
+    private fun defaultDir(base: File): File {
         val real = try { base.list()?.firstOrNull { it.equals(DATA_DIR, ignoreCase = true) } } catch (e: Exception) { null }
         return File(base, real ?: DATA_DIR)
+    }
+
+    /** Veri klasörü: seçilmişse özel konum, değilse <ana dizin>/Link. */
+    fun dataDir(): File {
+        val base = Environment.getExternalStorageDirectory()
+        return custom(base) ?: defaultDir(base)
     }
 
     /** Veri klasörünün Uri'si; klasör yoksa oluşturulur. İzin yoksa null. */
@@ -71,7 +99,7 @@ object Store {
         val base = Environment.getExternalStorageDirectory()
         var d = dataDir()
         synchronized(mutex) {
-            if (!d.exists()) { migrateLegacy(base, d); d = dataDir() }
+            if (!d.exists()) { if (custom(base) == null) migrateLegacy(base, d); d = dataDir() }
             if (!d.isDirectory && !d.mkdirs() && !d.isDirectory) return null
         }
         return uriOf(d)

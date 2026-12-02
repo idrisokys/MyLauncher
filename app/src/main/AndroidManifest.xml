@@ -23,6 +23,7 @@
 
     <!-- tools:replace: androidphotofilters (editör filtreleri) kendi manifest'inde allowBackup/label tanımlıyor; uygulamanınkiler geçerli olsun -->
     <application
+        android:name=".MylApp"
         tools:replace="android:allowBackup,android:label,android:icon,android:roundIcon,android:theme"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"

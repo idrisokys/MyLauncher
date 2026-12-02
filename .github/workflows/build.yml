@@ -5,11 +5,16 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write         # Release oluşturmak için
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - uses: actions/setup-java@v4
         with:
@@ -60,8 +65,24 @@ jobs:
           msg=$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' errs.txt)
           echo "::error title=Gradle hatasi::${msg}"
 
+      # Yalnızca arm64-v8a APK; adı Myl.apk
+      - name: APK adını düzenle
+        run: cp "$(ls app/build/outputs/apk/release/*.apk | head -1)" Myl.apk
+
+      - name: Commit konusunu al
+        id: msg
+        run: echo "subject=$(git log -1 --pretty=%s)" >> "$GITHUB_OUTPUT"
+
       - name: APK'yı yükle
         uses: actions/upload-artifact@v4
         with:
-          name: MyL-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: Myl
+          path: Myl.apk
+
+      # Release başlığı = commit konusu
+      - name: Release yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: ${{ steps.msg.outputs.subject }}
+          files: Myl.apk

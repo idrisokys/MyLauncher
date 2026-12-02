@@ -3,7 +3,8 @@
 //! * `POST /c`  pano metni al (gövde UTF-8, en çok 1 MB); alıcı kendi panosuna kopyalar (`Event::Clip`)
 //! * `POST /u`  dosya al (`X-Name`, `Content-Length`); `X-Sync: 1` ile Link içinde `X-Sub` cihaz klasörüne, `X-Mtime` korunarak yazılır
 //! * `GET /m`, `GET /f`, `POST /d`  Notlarım eşitleme uç noktaları. `X-Sub` yoksa cihazın KENDİ verisi, varsa o adlı cihaz klasörü.
-//!   Yazan uçlar (`/u`, `/d`, `/b`) `X-Sub` olmadan reddedilir; hiçbir uç nokta silmez.
+//!   Yazan uçlar (`/u`, `/d`, `/b`) `X-Sub` olmadan reddedilir; yalnızca `POST /r` (`X-Sub` içindeki cihaz klasöründen sil) siler.
+//! * `POST /r`  `X-Sub` cihaz klasöründeki bir dosya/klasörü sil (aynalama; gönderenin kendi klasörü dışına çıkamaz)
 //! * `POST /b` (toplu al, akış) ve `POST /g` (toplu ver) — protokol 2, yalnızca Plan ↔ Plan
 //!
 //! Her bağlantı ayrı iş parçacığında işlenir; ilerleme/sonuç `Event` olarak bildirilir.
@@ -201,8 +202,8 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
         return;
     }
 
-    // Notlarım eşitleme uç noktaları (silme yok)
-    if (method == "GET" && (target == "/m" || target == "/f")) || (method == "POST" && target == "/d") {
+    // Notlarım eşitleme uç noktaları (`/r` hariç silme yok)
+    if (method == "GET" && (target == "/m" || target == "/f")) || (method == "POST" && (target == "/d" || target == "/r")) {
         serve_sync(&mut st, cfg, sink, &target, &name, sub.as_deref(), dl);
         return;
     }
@@ -314,11 +315,11 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
 /// Eşitleme uç noktaları; `~/Link` (ya da `X-Root: dl` ile Download) içinde, `X-Sub` varsa o cihaz klasöründe çalışır.
 fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name: &str, sub: Option<&str>, dl: bool) {
     // Yazan uç (`/d`) `X-Sub` ister ve cihaz klasörünü hazırlar; okuyanlar (`/m`, `/f`) yoksa kendi verimizi okur.
-    let write = target == "/d";
+    let write = target == "/d" || target == "/r";
     if write && sub.is_none() {
         return reply(st, "400 Bad Request");
     }
-    let Some(sc) = scope_for(cfg, dl, sub, write) else { return reply(st, "500 Error") };
+    let Some(sc) = scope_for(cfg, dl, sub, target == "/d") else { return reply(st, "500 Error") };
     match target {
         "/m" => {
             // `X-Sub: 1`: bu sürüm cihaz-klasörü düzenini bilir (eski sürüm notları kök klasöre yazardı)
@@ -344,6 +345,19 @@ fn serve_sync(st: &mut TcpStream, cfg: &Config, sink: &Sink, target: &str, name:
                 let _ = std::io::copy(&mut file, st);
             }
             let _ = st.flush();
+        }
+        "/r" => {
+            // Aynalama silmesi: yalnızca `X-Sub` cihaz klasörünün içi; klasörün kendisi silinemez (resolve kökü reddeder)
+            let Some(d) = sc.resolve(name, true) else { return reply(st, "400 Bad Request") };
+            let ok = match crate::share::sync::remove_any_if_exists(&d) {
+                Ok(true) => {
+                    sink(Event::NotesChanged);
+                    true
+                }
+                Ok(false) => true,
+                Err(_) => false,
+            };
+            reply(st, if ok { "200 OK" } else { "500 Error" });
         }
         _ => {
             let Some(d) = sc.resolve(name, true) else { return reply(st, "500 Error") };

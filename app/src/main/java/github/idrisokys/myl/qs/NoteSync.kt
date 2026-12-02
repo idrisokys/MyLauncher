@@ -13,9 +13,9 @@ import java.net.Socket
  * Link / Download klasörü eşitleme: Hızlı Paylaş'ın TCP/mDNS altyapısını kullanır; Hızlı Paylaş penceresindeki (SendPopup)
  * ⇄ simgesinden başlatılır. Mac uygulaması da aynı uç noktaları sunar. Ağ ve disk işi Rust'tadır (libmylnative).
  *
- * Düzen (mod yok, silme yok): her cihaz yalnızca KENDİ dosyalarını gönderir; karşı cihazda bu dosyalar bu cihazın adını
- * taşıyan klasöre (<ad>/…) yazılır. Karşıdakilerin dosyaları da bizde onların adlı klasörüne gelir. Hiçbir şey silinmez,
- * taşınmaz ya da üzerine yazılmaz (yalnızca kendi adlı klasördeki aynı yol, değişiklik tarihi yeniyse güncellenir).
+ * Düzen (mod yok; aynalama): her cihaz yalnızca KENDİ dosyalarını gönderir; karşı cihazda bu dosyalar bu cihazın adını
+ * taşıyan klasöre (<ad>/…) yazılır. Karşıdakilerin dosyaları da bizde onların adlı klasörüne gelir. Bu cihazda silinen öğe,
+ * karşıdaki bu cihaz adlı klasörden de silinir; karşının silmeleri bu cihazı etkilemez.
  */
 object NoteSync {
     class Result(

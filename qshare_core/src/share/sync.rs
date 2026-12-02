@@ -1,8 +1,8 @@
 //! Klasör eşitleme istemcisi: Link (`.url`/`.txt`) ya da Download (her dosya) klasörünü karşı cihazla eşitler.
 //!
-//! Düzen (mod yok, silme yok):
+//! Düzen (mod yok):
 //! * Her cihaz yalnızca KENDİ dosyalarını gönderir; karşı cihazda bu dosyalar **bu cihazın adını taşıyan klasöre** (`<ad>/…`) yazılır.
-//! * Karşı cihazın dosyaları da bu cihazda **onun adını taşıyan klasöre** gelir. Hiçbir yerde dosya silinmez ya da taşınmaz.
+//! * Karşı cihazın dosyaları da bu cihazda **onun adını taşıyan klasöre** gelir. Bu cihazda silinen öğe, karşı cihazdaki bu cihaz adlı klasörden de silinir; karşı cihazın silmeleri bu cihazı etkilemez. Cihazın KENDİ dosyalarına asla dokunulmaz.
 //! * Yalnızca yeni ya da değişmiş dosyalar aktarılır (boyut ve değiştirilme zamanı karşılaştırılır).
 //! * Cihaz klasörleri `.qs-device` işareti taşır; yerel tarama ve manifesto bu klasörleri atlar, böylece başka cihazdan
 //!   gelen kopyalar tekrar yayılmaz.
@@ -54,6 +54,8 @@ pub struct Outcome {
     pub peers: u32,
     pub sent: u32,
     pub got: u32,
+    /// Aynalama sırasında silinen öğe sayısı (iki yönde toplam)
+    pub removed: u32,
     pub errors: Vec<String>,
     pub error: Option<String>,
 }
@@ -67,10 +69,10 @@ impl Outcome {
         if self.peers == 0 {
             return self.errors.first().cloned().unwrap_or_else(|| l("Açık cihaz bulunamadı", "No open device found"));
         }
-        let (p, s, g) = (self.peers, self.sent, self.got);
+        let (p, s, g, r) = (self.peers, self.sent, self.got, self.removed);
         let base = l(
-            &format!("Eşitlendi: {p} cihaz, {s} gönderildi, {g} alındı"),
-            &format!("Synced: {p} device(s), {s} sent, {g} received"),
+            &format!("Eşitlendi: {p} cihaz, {s} gönderildi, {g} alındı, {r} silindi"),
+            &format!("Synced: {p} device(s), {s} sent, {g} received, {r} removed"),
         );
         match self.errors.first() {
             Some(e) => format!("{base}\n{e}"),
@@ -182,6 +184,14 @@ pub fn manifest_body(sc: &Scope) -> String {
         out.push_str(&format!("{}\t{}\t{}\t{}\n", if it.dir { "D" } else { "F" }, it.size, it.mtime, enc(&it.rel)));
     }
     out
+}
+
+/// Varsa siler; silindiyse `true`, zaten yoksa `false`.
+pub fn remove_any_if_exists(p: &Path) -> io::Result<bool> {
+    if p.symlink_metadata().is_err() {
+        return Ok(false);
+    }
+    remove_any(p).map(|_| true)
 }
 
 /// Dosya ya da klasörü kalıcı siler.
@@ -414,6 +424,10 @@ fn pull_bundle(p: &Peer, chunk: &[Item], root: &Path) -> Result<(u32, u32)> {
 
 #[derive(Default)]
 struct Plan {
+    /// Karşıdaki bizim klasörümüzden silinecekler (bizde artık olmayanlar)
+    rm_remote: Vec<String>,
+    /// Bizdeki karşı cihaz klasöründen silinecekler (karşıda artık olmayanlar)
+    rm_local: Vec<String>,
     push: Vec<Item>,
     pull: Vec<Item>,
     mk_remote: Vec<Item>,
@@ -448,6 +462,30 @@ fn plan_copy(src: &HashMap<String, Item>, have: &HashMap<String, Item>) -> (Vec<
     (dirs, files)
 }
 
+/// `have` ağacında olup `src` ağacında bulunmayan yollar (kaynakta silinmiş). Yalnızca en üstteki yollar döner:
+/// silinen klasörün altındakiler klasörle birlikte gider. `have` her zaman hedefteki cihaz klasörünün kopyasıdır.
+fn plan_prune(src: &HashMap<String, Item>, have: &HashMap<String, Item>) -> Vec<String> {
+    let gone: Vec<String> = ordered(have.keys().filter(|k| !src.contains_key(*k)));
+    let mut top: Vec<String> = Vec::new();
+    for k in gone {
+        let covered = top.iter().any(|t| k.starts_with(&format!("{t}/")));
+        if !covered {
+            top.push(k);
+        }
+    }
+    top
+}
+
+/// Karşıdaki cihaz klasöründen (`X-Sub`) bir dosya/klasörü sildirir (`POST /r`).
+fn remove_remote(p: &Peer, rel: &str, hdr: &str) -> Result<()> {
+    let mut c = Conn::connect(&p.addr)?;
+    c.send(format!("POST /r HTTP/1.1\r\nHost: qs\r\nX-Name: {}\r\n{hdr}Content-Length: 0\r\nConnection: close\r\n\r\n", enc(rel)).as_bytes())?;
+    if c.read_head()?.status() != 200 {
+        return Err(status_err(rel, &l("karşı cihaz silmeyi desteklemiyor; orada uygulamayı güncelleyin", "the other device does not support removal; update the app there")));
+    }
+    Ok(())
+}
+
 // ---------- Yürütme ----------
 
 fn note(errs: &mut Vec<String>, peer: &str, e: impl std::fmt::Display) {
@@ -474,14 +512,37 @@ fn execute(
     hdr_sub: &str,
     plan: &Plan,
     errs: &mut Vec<String>,
-) -> (u32, u32) {
-    let (mut sent, mut got) = (0u32, 0u32);
+) -> (u32, u32, u32) {
+    let (mut sent, mut got, mut removed) = (0u32, 0u32, 0u32);
+
+    // 0) Aynalama: kaynakta silinenler hedef cihaz klasöründen de silinir
+    for rel in &plan.rm_local {
+        if let Some(path) = theirs.resolve(rel, true) {
+            match remove_any(&path) {
+                Ok(()) => removed += 1,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => note(errs, &p.name, e),
+            }
+        }
+    }
+    let mut remote_unsupported = false;
+    for r in par_map(&plan.rm_remote, WORKERS, &|rel: &String| remove_remote(p, rel, hdr_sub)) {
+        match r {
+            Ok(()) => removed += 1,
+            Err(e) => {
+                if !remote_unsupported {
+                    remote_unsupported = true;
+                    note(errs, &p.name, e);
+                }
+            }
+        }
+    }
 
     // 1) Yerel klasörler (karşı cihazın klasörü altında)
     if !plan.pull.is_empty() || !plan.mk_local.is_empty() {
         if let Err(e) = ensure_dev_dir(&theirs.root) {
             note(errs, &p.name, e);
-            return (sent, got);
+            return (sent, got, removed);
         }
     }
     for d in &plan.mk_local {
@@ -540,7 +601,7 @@ fn execute(
             }
         }
     }
-    (sent, got)
+    (sent, got, removed)
 }
 
 /// Seçilen cihazlarla eşitler (ağ + disk; arka plan iş parçacığında çağrılmalı).
@@ -574,10 +635,13 @@ pub fn run(me: &str, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
             let (m_own, m_sub) = (m_own?, m_sub?);
             let (mk_remote, push) = plan_copy(&loc, &m_sub.items);
             let (mk_local, pull) = plan_copy(&m_own.items, &have_loc);
-            let plan = Plan { push, pull, mk_remote, mk_local: mk_local.into_iter().map(|i| i.rel).collect() };
-            let (s, g) = execute(p, m_own.proto, sc, &theirs, &m_own.raw, &hdr_own, &hdr_sub, &plan, &mut errs);
+            let rm_remote = plan_prune(&loc, &m_sub.items);
+            let rm_local: Vec<String> = Vec::new(); // karşı cihazın silmeleri bizi etkilemez
+            let plan = Plan { rm_remote, rm_local, push, pull, mk_remote, mk_local: mk_local.into_iter().map(|i| i.rel).collect() };
+            let (s, g, rm) = execute(p, m_own.proto, sc, &theirs, &m_own.raw, &hdr_own, &hdr_sub, &plan, &mut errs);
             res.sent += s;
             res.got += g;
+            res.removed += rm;
             Ok(())
         })();
         res.errors.append(&mut errs);

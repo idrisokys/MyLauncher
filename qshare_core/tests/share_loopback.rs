@@ -137,13 +137,19 @@ fn sync_each_side_sends_own_files_into_named_folder() {
     assert!(!a.join("alt2").exists() && !b.join("alt").exists());
     assert!(a.join("B").join(sync::DEV_MARK).exists() && b.join("A").join(sync::DEV_MARK).exists());
 
-    // Hiçbir şey silinmez: bizden dosya kalksa da karşıdaki kopya durur; kopyalar geri yayılmaz
+    // Aynalama: bizden silinen dosya karşıdaki "A/" kopyasından, karşıdan silinen bizdeki "B/" kopyasına dokunmaz.
+    // Kendi dosyalarına dokunulmaz; kopyalar geri yayılmaz.
     fs::remove_file(a.join("alt/n1.txt")).unwrap();
+    fs::remove_dir_all(b.join("alt2")).unwrap();
     write(&b, "yeni.txt", "y");
     let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
     assert!(r.errors.is_empty(), "{r:?}");
-    assert!(b.join("A/alt/n1.txt").exists());
+    assert!(!b.join("A/alt/n1.txt").exists(), "karşıdaki kopya silinmeli");
+    assert!(a.join("B/alt2/n2.url").exists(), "karşının silmesi bizi etkilemez");
+    assert_eq!(r.removed, 1, "{r:?}");
     assert_eq!(fs::read_to_string(a.join("B/yeni.txt")).unwrap(), "y");
+    assert_eq!(fs::read_to_string(b.join("A/ortak.txt")).unwrap(), "A sürümü");
+    assert!(a.join("ortak.txt").exists() && b.join("ortak.txt").exists());
     assert!(!b.join("A/B").exists() && !a.join("B/A").exists());
 
     // Değişmeyen dosyalar tekrar gitmez

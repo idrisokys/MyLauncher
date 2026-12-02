@@ -121,6 +121,7 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
                 Event::NotesChanged => (4, String::new(), String::new()),
                 Event::Busy(true) => (5, String::new(), String::new()),
                 Event::Busy(false) => (6, String::new(), String::new()),
+                Event::Clip(t) => (7, t, String::new()),
             };
             if let Ok(mut q) = sh2.q.lock() {
                 if q.len() >= QUEUE_MAX {

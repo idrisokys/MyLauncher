@@ -1,5 +1,6 @@
 //! Alma sunucusu (Swift `QuickShare` dinleyicisi + `ConnHandler`).
 //!
+//! * `POST /c`  pano metni al (gövde UTF-8, en çok 1 MB); alıcı kendi panosuna kopyalar (`Event::Clip`)
 //! * `POST /u`  dosya al (`X-Name`, `Content-Length`); `X-Sync: 1` ile Link içine, `X-Mtime` korunarak yazılır
 //! * `GET /m`, `GET /f`, `DELETE /x`, `POST /d`  Notlarım eşitleme uç noktaları (hepsi Link içinde; silme kalıcı)
 //! * `POST /b` (toplu al, akış) ve `POST /g` (toplu ver) — protokol 2, yalnızca Plan ↔ Plan
@@ -30,6 +31,8 @@ pub enum Event {
     NotesChanged,
     /// Bir bağlantı işlenmeye başladı (`true`) / bitti (`false`): Android'de Wi-Fi/CPU kilidi tutmak için
     Busy(bool),
+    /// `POST /c` ile karşı cihazın panosundaki metin/bağlantı geldi (alıcı kendi panosuna kopyalar)
+    Clip(String),
 }
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -199,6 +202,26 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
     {
         serve_sync(&mut st, cfg, sink, &target, &name, is_dir, dl);
         return;
+    }
+    // Pano: Mac'te kopyalanan metin/bağlantı telefonun panosuna da kopyalanır
+    if method == "POST" && target == "/c" {
+        if !(0..=(1 << 20)).contains(&len) {
+            return reply(&mut st, "400 Bad Request");
+        }
+        let mut body = rest;
+        while (body.len() as i64) < len {
+            match st.read(&mut tmp) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => body.extend_from_slice(&tmp[..n]),
+            }
+        }
+        body.truncate(len as usize);
+        let text = String::from_utf8_lossy(&body).into_owned();
+        if text.trim().is_empty() {
+            return reply(&mut st, "400 Bad Request");
+        }
+        sink(Event::Clip(text));
+        return reply(&mut st, "200 OK");
     }
     if method != "POST" || target != "/u" || len < 0 {
         reply(&mut st, if target == "/u" { "400 Bad Request" } else { "500 Error" });

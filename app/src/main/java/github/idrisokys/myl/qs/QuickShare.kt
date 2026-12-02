@@ -1,6 +1,7 @@
 package github.idrisokys.myl.qs
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.AssetFileDescriptor
@@ -10,6 +11,8 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -274,6 +277,18 @@ class Receiver(private val ctx: Context) {
         return true
     }
 
+    /** Mac'ten (ya da başka cihazdan) gelen metin/bağlantıyı bu cihazın panosuna kopyalar. */
+    private fun setClip(text: String) {
+        if (text.isBlank()) return
+        Handler(Looper.getMainLooper()).post {
+            try {
+                ctx.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("QS", text))
+                Bus.set(L("Kopyalandı", "Copied"))
+            } catch (e: Exception) { Bus.set(L("Kopyalanamadı", "Could not copy")) }
+        }
+    }
+
     /** Rust sunucusunun olaylarını işler: kilitler (Hold), medya taraması ve durum mesajları. Sunucu kapanınca biter. */
     private fun pump(srv: Native.Server) {
         var held = 0
@@ -289,6 +304,7 @@ class Receiver(private val ctx: Context) {
                         Bus.set(L("Dosya alındı", "File received"))
                     }
                     "3" -> Bus.set(L("Alma yarım kaldı", "Transfer incomplete"))
+                    "7" -> setClip(ev[1])
                 }
             }
         } finally {
@@ -384,6 +400,16 @@ class Receiver(private val ctx: Context) {
                 if (method == "POST" && target == "/d") {
                     if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); return }
                     NoteSync.serveMkdir(s, name); return
+                }
+
+                // Pano: gövde UTF-8 metin (en çok 1 MB), alıcı kendi panosuna kopyalar
+                if (method == "POST" && target == "/c") {
+                    if (len !in 1..(1L shl 20)) { reply(s, "400 Bad Request"); return }
+                    val buf = ByteArray(len.toInt())
+                    var got = 0
+                    while (got < buf.size) { val n = ins.read(buf, got, buf.size - got); if (n < 0) return; got += n }
+                    setClip(String(buf, Charsets.UTF_8))
+                    reply(s, "200 OK"); return
                 }
 
                 if (len < 0) { reply(s, "400 Bad Request"); return }

@@ -1,3 +1,22 @@
+# MyL 1.15 — performans / pil ve temizlik
+
+**Pil ve performans**
+- `ReceiverService` (Hızlı Paylaş açıkken): servis artık yalnızca kendini duyurur (`register`); çevredeki cihazları sürekli arayan `browse()` kaldırıldı. Her gönderim / eşitleme zaten kendi tek seferlik taramasını yapıyordu (`SendPopup`, `NoteSync.scan`), yani sürekli mDNS sorgusu boşunaydı.
+- Rust sunucu olay beklemesi 1,5 sn yerine 30 sn (`POLL_WAIT`): sunucu durunca `notify_all` hemen uyandırır; Hızlı Paylaş açıkken saniyede ~0,7 yerine ~0,03 uyanma.
+- `MainActivity.onResume`: ana ekrana her dönüşte uygulama listesini yeniden tarama yerine en çok 30 sn'de bir emniyet taraması (paket kurma/kaldırma/güncelleme olayları `LauncherApps.Callback` ile hâlâ anında yüklenir).
+- `startReload`: değişmeyen uygulamaların adı tekrar okunmaz (yalnızca yeni/güncellenen paketlerin adı sorgulanır; `dirtyPkgs` / `dirtyAll`).
+- `refreshWindow`: `onResume` ve `onWindowFocusChanged` art arda çağırınca 400 ms içinde ikinci düzen/çizim zorlaması yapılmaz.
+
+**Temizlik (davranış değişmedi)**
+- Hiçbir yerden başlatılmayan `QsShareActivity` (+ manifest girişi, `ic_qs` simgesi, `QsDialog` teması) silindi.
+- Kullanılmayan Rust dışa aktarımları silindi: `nHashFile(s)` (`hash.rs`, `sha2`/`md-5`/`crc32fast` bağımlılıkları), `nConvertImages` (`imaging::convert_one`), `nWalkNotes` (`meta::walk_notes`). `.so` küçülür, derleme süresi kısalır.
+- Kullanılmayan Kotlin: `MainActivity.isDefaultLauncher()`, `Native.walkNotes()`; 6 kullanılmayan `import`.
+- Kullanılmayan kaynaklar: `ic_qs_on`, `ic_crop`, `ic_menu_wallpaper`, `ic_qs_background`, `ic_qs_foreground`.
+- `basic-editor/` içindeki 53 kullanılmayan dil klasörü silindi (uygulama zaten yalnızca `tr` ve `en` paketliyor).
+- Ayar menüsündeki "Uygulamalar" bölümü tamamen kaldırıldı (`AppsActivity`, menü satırı, kısayol, manifest girişi, simge, metin). Uygulamayı kaldırma, uygulama uzun basış menüsünde duruyor.
+- Not: `CropWallpaperActivity` ve `MainActivity.pickWallpaper()` şu an hiçbir menüden çağrılmıyor (menü girişi daha önce kaldırılmış); ileride yeniden bağlanabileceği için bırakıldı.
+- Rust değişiklikleri yalnızca `rustfmt` ile sözdizimi denetiminden geçti; Gradle/cargo derlemesi bu ortamda denenmedi.
+
 # MyL 1.15 — ağır işlerin Rust'a taşınması (arayüz değişmedi)
 
 Yeni `native/` Rust crate'i (`libmylnative.so`, yalnızca arm64-v8a) ve Kotlin köprüsü `Native.kt`. **Hiçbir ekran/düzen/renk/metin değişmedi**; yalnızca arka plandaki iş yapan kod yer değiştirdi. Her çağrı `Native.ok` / `null` kontrolüyle korunur: `.so` yoksa ya da yerel kod hata verirse eski Kotlin kodu aynen çalışır.

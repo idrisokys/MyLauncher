@@ -23,8 +23,8 @@ android {
         applicationId = "github.idrisokys.myl"
         minSdk = 29
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.14"
+        versionCode = 18
+        versionName = "1.15"
         // Yalnızca arm64-v8a cihazlar için derle (Android 10+ = minSdk 29)
         ndk { abiFilters += listOf("arm64-v8a") }
     }

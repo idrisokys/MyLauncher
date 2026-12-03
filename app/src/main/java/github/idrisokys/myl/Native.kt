@@ -20,18 +20,14 @@ object Native {
     @JvmStatic private external fun nVersion(): Int
     @JvmStatic private external fun nScanMedia(root: String, skip: String, exts: Array<String>): Array<String>?
     @JvmStatic private external fun nListDirMeta(dir: String): Array<String>?
-    @JvmStatic private external fun nWalkNotes(root: String, dl: Boolean, maxDepth: Int): Array<String>?
     @JvmStatic private external fun nWalkForSearch(root: String, query: String): Array<String>?
     @JvmStatic private external fun nSearchNotes(paths: Array<String>, query: String): Array<String>?
     @JvmStatic private external fun nUnzip(zip: String, dest: String): Int
     @JvmStatic private external fun nZipPaths(sources: Array<String>, dest: String): Int
-    @JvmStatic private external fun nHashFile(path: String, algo: String): Array<String>?
-    @JvmStatic private external fun nHashFiles(paths: Array<String>, algo: String): Array<String>?
     @JvmStatic private external fun nDecodeImage(path: String, maxDim: Int, fit: Boolean): ByteArray?
     @JvmStatic private external fun nThumbGet(path: String, cacheDir: String, tag: Int): ByteArray?
     @JvmStatic private external fun nThumbPut(path: String, cacheDir: String, tag: Int, w: Int, h: Int, rgba: ByteArray): Boolean
     @JvmStatic private external fun nThumbTrim(cacheDir: String, maxBytes: Long): Long
-    @JvmStatic private external fun nConvertImages(srcs: Array<String>, destDir: String, format: String, quality: Int, maxDim: Int): Array<String>?
     @JvmStatic private external fun nSetLang(english: Boolean)
     @JvmStatic private external fun nServerStart(recvDir: String, linkRoot: String?, dlRoot: String?, port: Int): Long
     @JvmStatic private external fun nServerPoll(id: Long): Array<String>?
@@ -64,9 +60,6 @@ object Native {
         }
         out
     }
-
-    /** NoteSync yerel ağacı: 4'lü gruplar [göreli yol, "D"/"F", boyut, tarih]. */
-    fun walkNotes(root: File, dl: Boolean, maxDepth: Int): Array<String>? = safe { nWalkNotes(root.path, dl, maxDepth) }
 
     // ------------------------------------------------------------ arama
 
@@ -109,8 +102,6 @@ object Native {
 
     /** [sources] (dosya/klasör) öğelerini ZIP'e yazar. Eklenen dosya sayısı; başarısızsa -1; kütüphane yoksa null. */
     fun zip(sources: List<File>, dest: File): Int? = safe { nZipPaths(sources.map { it.path }.toTypedArray(), dest.path) }
-
-    // ------------------------------------------------------------ dosya analizi
 
     // ------------------------------------------------------------ görsel işleme
 
@@ -199,7 +190,7 @@ object Native {
     }
 
     /**
-     * Sunucu olayını bekler (en çok ~1,5 sn): [tür, ad, klasör]; zaman aşımında boş dizi; sunucu kapandıysa null.
+     * Sunucu olayını bekler (en çok ~30 sn; sunucu durunca hemen döner): [tür, ad, klasör]; zaman aşımında boş dizi; sunucu kapandıysa null.
      * Türler: 1 alınıyor, 2 alındı (ad, klasör), 3 alma yarım kaldı, 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bitti, 7 pano metni geldi (ad = metin).
      */
     fun serverPoll(s: Server): Array<String>? = safe { nServerPoll(s.id) }

@@ -16,7 +16,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Bundle
@@ -581,6 +580,18 @@ open class GalleryActivity : Activity() {
         }
     }
 
+    /** Resmi duvar kağıdı kırpıcısına gönderir (ana ekran + kilit ekranı). */
+    private fun wallpaperOne(f: File) {
+        if (!f.exists()) { toast("Dosya bulunamadı"); return }
+        try {
+            startActivity(
+                Intent(this, github.idrisokys.myl.CropWallpaperActivity::class.java)
+                    .setData(Uri.fromFile(f))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        } catch (e: Throwable) { toast("Duvar kağıdı ekranı açılamadı") }
+    }
+
     private fun shareOne(f: File) {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: if (isVid(f)) "video/*" else "image/*"
         try {
@@ -757,6 +768,7 @@ open class GalleryActivity : Activity() {
         val trashB = iconBtn(Icons.delete(), "Sil (.onemsiz klasörüne taşı)", 0f) { if (data.isNotEmpty()) delFile(data[cur]) }
         val lensB = iconBtn(Icons.lens(), "Google Lens", 0f) { if (data.isNotEmpty()) lensSearch(data[cur]) }
         val editB = iconBtn(Icons.magic(), "Düzenle", 0f) { if (data.isNotEmpty()) editFile(data[cur]) }
+        val wallB = iconBtn(Icons.wallpaper(), "Duvar kağıdı yap", 0f) { if (data.isNotEmpty()) wallpaperOne(data[cur]) }
 
         val adapter = object : PagerAdapter() {
             override fun getCount() = data.size
@@ -784,6 +796,7 @@ open class GalleryActivity : Activity() {
             countV.text = "${cur + 1} / ${data.size}"
             lensB.visibility = if (isVid(data[cur])) View.GONE else View.VISIBLE
             editB.visibility = if (data[cur].extension.lowercase() in EDITABLE) View.VISIBLE else View.GONE   // video / gif / svg düzenlenmez
+            wallB.visibility = if (isVid(data[cur]) || data[cur].extension.lowercase() == "svg") View.GONE else View.VISIBLE   // video / svg duvar kağıdı olmaz
         }
 
         fun reload(f: File) { holders.values.firstOrNull { it.f.path == f.path }?.reload() }
@@ -813,6 +826,7 @@ open class GalleryActivity : Activity() {
             top.addView(lensB, LinearLayout.LayoutParams(dp(44), dp(44)))
             top.addView(editB, LinearLayout.LayoutParams(dp(44), dp(44)))   // Paylaş'ın hemen solunda
             top.addView(iconBtn(Icons.share(), "Paylaş", 0f) { if (data.isNotEmpty()) shareOne(data[cur]) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            top.addView(wallB, LinearLayout.LayoutParams(dp(44), dp(44)))   // Paylaş'ın hemen sağında
             val rootV = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
             rootV.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
             rootV.addView(top, LinearLayout.LayoutParams(-1, dp(54)))   // üst bar altta

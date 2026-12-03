@@ -71,7 +71,9 @@ class ReceiverService : Service() {
         try {
             Identity.init(this)
             rx = Receiver(this).also { it.start() }
-            disc = Discovery(this).also { it.register(rx!!.port); it.browse() }
+            // Yalnızca kendini duyurur (kayıt). Çevredeki cihazları sürekli aramak (mDNS sorguları) pil harcar;
+            // gönderirken Paylaş penceresi / eşitleme kendi tek seferlik taramasını yapar.
+            disc = Discovery(this).also { it.register(rx!!.port) }
         } catch (e: Exception) {
             // Port/ağ hatası: tercih kapatılır, servis düzgünce durur (düğme "kapalı" görünür)
             prefs(this).edit().putBoolean("on", false).apply()

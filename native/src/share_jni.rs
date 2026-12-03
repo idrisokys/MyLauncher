@@ -31,7 +31,7 @@ type Ev = (u8, String, String);
 /// Olay kuyruğunun en büyük uzunluğu (Kotlin dinlemiyorsa bellek şişmesin).
 const QUEUE_MAX: usize = 1000;
 /// `serverPoll` en çok bu kadar bekler; olay yoksa boş dizi döner (Kotlin döngüsü kapanma kontrolü yapabilsin).
-const POLL_WAIT: Duration = Duration::from_millis(1500);
+const POLL_WAIT: Duration = Duration::from_secs(30);   // Sunucu durunca `cv.notify_all` bekleyeni hemen uyandırır; uzun süre boşta uyanma sayısını azaltır
 
 struct Shared {
     q: Mutex<VecDeque<Ev>>,
@@ -146,7 +146,7 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nServerStart<'l>(
 }
 
 /// Sunucu olaylarını bekler: [tür, ad, klasör]; zaman aşımında boş dizi; sunucu kapandıysa null.
-/// Engelleyicidir (en çok ~1,5 sn): tek bir arka plan iş parçacığında döngüyle çağrılmalıdır.
+/// Engelleyicidir (en çok ~30 sn): tek bir arka plan iş parçacığında döngüyle çağrılmalıdır.
 #[no_mangle]
 pub extern "system" fn Java_github_idrisokys_myl_Native_nServerPoll<'l>(mut env: JNIEnv<'l>, _c: JClass<'l>, id: jlong) -> jobjectArray {
     guard(null_mut(), || match poll(id) {

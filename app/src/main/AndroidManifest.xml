@@ -304,15 +304,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <!-- Uygulamalar: yüklü uygulamalar listesi. Kendi görevinde çalışır; ana ekranda uygulama olarak görünmez (MyL menüsündeki kısayoldan açılır). -->
-        <activity
-            android:name=".apps.AppsActivity"
-            android:exported="false"
-            android:label="Uygulamalar"
-            android:theme="@style/DeviceTheme"
-            android:launchMode="singleTask"
-            android:taskAffinity="github.idrisokys.myl.apps">
-        </activity>
         <!-- Galerim: resim/video galerisi bölümü (seçim modu, toplu silme, klasöre taşıma). Kendi görevinde çalışır. -->
         <activity
             android:name=".gallery.GalleryActivity"
@@ -348,16 +339,6 @@
 
 
         <!-- ===== Hızlı Paylaş (eski QuickShare) — arayüzsüz: ana ekrandaki düğme + Paylaş menüsü ===== -->
-        <!-- Paylaş menüsünden kaldırıldı (intent-filter yok); Hızlı Paylaş yalnızca ana ekrandaki düğmeyle kullanılır -->
-        <activity
-            android:name=".qs.QsShareActivity"
-            android:exported="false"
-            android:label="Hızlı Paylaş"
-            android:icon="@mipmap/ic_qs"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:theme="@style/QsDialog">
-        </activity>
         <!-- Paylaş menüsünde "MyL ile paylaş": dosya / metin, cihaz seçme penceresiyle (Notlarım-Dosyalarım'daki ile aynı) seçilen cihaza gönderilir -->
         <activity
             android:name=".qs.MylShareActivity"

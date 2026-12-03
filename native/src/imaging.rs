@@ -1,19 +1,13 @@
-//! Görsel işleme: küçük resim üretimi (Android Bitmap'e hazır RGBA) ve toplu dönüştürme.
+//! Görsel işleme: küçük resim üretimi (Android Bitmap'e hazır RGBA).
 
-use image::codecs::{jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder};
-use image::{DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat, ImageReader};
-use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use image::{ImageFormat, ImageReader};
+use std::fs::File;
+use std::io::BufReader;
 
 struct Pix {
     w: u32,
     h: u32,
     rgba: Vec<u8>,
-}
-
-fn es<E: ToString>(e: E) -> String {
-    e.to_string()
 }
 
 /// EXIF yönü (1..8); okunamazsa 1.
@@ -209,73 +203,4 @@ pub fn decode_for_android(path: &str, max_dim: u32, fit: bool) -> Option<Vec<u8>
     out.extend_from_slice(&(pix.h as i32).to_le_bytes());
     out.extend_from_slice(&pix.rgba);
     Some(out)
-}
-
-fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
-    let mut p = dir.join(format!("{}.{}", stem, ext));
-    let mut n = 1;
-    while p.exists() {
-        p = dir.join(format!("{}_{}.{}", stem, n, ext));
-        n += 1;
-    }
-    p
-}
-
-/// Tek resmi dönüştürür (jpg / png / webp[kayıpsız]); EXIF yönünü uygular, max_dim > 0 ise sığacak şekilde küçültür.
-pub fn convert_one(src: &str, dest_dir: &str, fmt: &str, quality: u8, max_dim: u32) -> Result<String, String> {
-    let ext = match fmt.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" => "jpg",
-        "png" => "png",
-        "webp" => "webp",
-        _ => return Err("unsupported format".to_string()),
-    };
-    let mut img: DynamicImage = ImageReader::open(src)
-        .map_err(es)?
-        .with_guessed_format()
-        .map_err(es)?
-        .decode()
-        .map_err(es)?;
-    img = match orientation(src) {
-        6 => img.rotate90(),
-        3 => img.rotate180(),
-        8 => img.rotate270(),
-        _ => img,
-    };
-    if max_dim > 0 && (img.width() > max_dim || img.height() > max_dim) {
-        img = img.resize(max_dim, max_dim, image::imageops::FilterType::Lanczos3);
-    }
-
-    let stem = Path::new(src).file_stem().and_then(|s| s.to_str()).unwrap_or("image");
-    fs::create_dir_all(dest_dir).map_err(es)?;
-    let out = unique_path(Path::new(dest_dir), stem, ext);
-    let tmp = PathBuf::from(format!("{}.part", out.display()));
-    {
-        let mut w = BufWriter::new(File::create(&tmp).map_err(es)?);
-        match ext {
-            "jpg" => {
-                let rgb = img.to_rgb8();
-                JpegEncoder::new_with_quality(&mut w, quality.clamp(1, 100))
-                    .write_image(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
-                    .map_err(es)?;
-            }
-            "png" => {
-                let rgba = img.to_rgba8();
-                PngEncoder::new(&mut w)
-                    .write_image(rgba.as_raw(), rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
-                    .map_err(es)?;
-            }
-            _ => {
-                let rgba = img.to_rgba8();
-                WebPEncoder::new_lossless(&mut w)
-                    .write_image(rgba.as_raw(), rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
-                    .map_err(es)?;
-            }
-        }
-        w.flush().map_err(es)?;
-    }
-    fs::rename(&tmp, &out).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        es(e)
-    })?;
-    Ok(out.to_string_lossy().into_owned())
 }

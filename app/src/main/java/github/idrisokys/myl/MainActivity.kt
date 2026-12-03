@@ -159,7 +159,10 @@ class MainActivity : Activity() {
         }
     private var loading = false
     private var pendingReload = false
-    private var skipNextResumeReload = true
+    private var lastReloadAt = 0L                       // son tamamlanan yüklemenin zamanı (elapsedRealtime)
+    private var lastRefreshAt = 0L
+    private val dirtyPkgs = HashSet<String>()           // adı yeniden okunması gereken paketler (güncelleme/kurulum)
+    private var dirtyAll = false
     private var loadedOnce = false                 // ilk uygulama listesi geldi mi?
     private var pendingPinIntent: Intent? = null   // liste gelmeden önce gelen kısayol isteği
     @Volatile private var searchGen = 0
@@ -230,10 +233,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // ColorOS bazı paket olaylarını kaçırabildiği için emniyet kemeri.
-        // Artık simge önbelleği silinmiyor; arka planda hızlıca kontrol edilir,
-        // bir şey değişmediyse ekrana hiç dokunulmaz.
-        if (skipNextResumeReload) skipNextResumeReload = false else startReload()
+        // Ana ekrana her dönüşte uygulama listesi artık yeniden taranmaz.
+        // Kurulum / kaldırma / güncelleme LauncherApps.Callback ile (pkgChanged) yakalanır.
         root.post { refreshWindow() }
         updateQsBtn()
         updateDateHint()
@@ -248,6 +249,9 @@ class MainActivity : Activity() {
 
     /** Kilit ekranından dönüşte pencere boş kalırsa (yalnız duvar kağıdı) yerleşimi ve çizimi zorla yeniler. */
     private fun refreshWindow() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRefreshAt < REFRESH_MIN_MS) return
+        lastRefreshAt = now
         root.requestApplyInsets()
         root.requestLayout()
         root.invalidate()
@@ -321,8 +325,8 @@ class MainActivity : Activity() {
 
     /** Sadece değişen paketin simgesini geçersiz kıl; art arda gelen olayları tek yüklemede birleştir. */
     private fun pkgChanged(pkg: String?) {
-        if (pkg == null) iconCache.clear()
-        else iconCache.keys.removeAll { it.startsWith("app:$pkg/") || it.startsWith("sc:$pkg/") }
+        if (pkg == null) { iconCache.clear(); dirtyAll = true }
+        else { iconCache.keys.removeAll { it.startsWith("app:$pkg/") || it.startsWith("sc:$pkg/") }; dirtyPkgs.add(pkg) }
         main.removeCallbacks(reloadRunnable)
         main.postDelayed(reloadRunnable, 250)
     }
@@ -594,12 +598,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isDefaultLauncher(): Boolean {
-        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val ri = packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)
-        return ri?.activityInfo?.packageName == packageName
-    }
-
     // ---------- Hızlı Paylaş ----------
     /** Son açma/kapama zamanı. Servis başlarken/dururken (port, ön plan bildirimi) arka arkaya dokunmak sorun çıkardığı için bekleme uygulanır. */
     private var qsLastToggle = 0L
@@ -700,9 +698,8 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(50), dp(40)))
         }
 
-        // En üstte Varsayılan uygulamalar kısayolu (Ayarlar > Varsayılan uygulamalar); sonra Uygulamalar ve diğerleri
+        // En üstte Varsayılan uygulamalar kısayolu (Ayarlar > Varsayılan uygulamalar); sonra diğerleri
         row("Varsayılan uygulamalar", R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
-        row("Uygulamalar", R.drawable.ic_menu_apps) { openApps() }
 
         box.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
@@ -920,20 +917,6 @@ class MainActivity : Activity() {
         toast("Kamera açılamadı")
     }
 
-    /** Uygulamalar bölümünü açar. */
-    /** Uygulamalar bölümünü açar. */
-    /** Uygulamalar bölümünü açar. */
-    private fun openApps() {
-        try {
-            startActivity(
-                Intent(this, github.idrisokys.myl.apps.AppsActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        } catch (e: Exception) {
-            toast("Uygulamalar açılamadı")
-        }
-    }
-
     /** Galerim bölümünü açar. */
     private fun openGallery() {
         try {
@@ -1141,6 +1124,7 @@ class MainActivity : Activity() {
         const val LAYOUT_FILE = "myl-duzen.json"   // <ana dizin>/Link içinde sabit ad: kaydet hep bunun üzerine yazar
         const val REQ_WALLPAPER = 4
         const val REQ_SEND = 5
+        const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2
@@ -1913,6 +1897,14 @@ class MainActivity : Activity() {
         loading = true
         val known = HashSet(iconCache.keys)
         val knownLabels = HashMap(labels)
+        // Değişmeyen uygulamaların adı tekrar okunmaz (her ana ekran dönüşünde yüzlerce kaynak sorgusu yapılmasın).
+        val reuseAll = !dirtyAll
+        val dirty = HashSet(dirtyPkgs)
+        dirtyAll = false; dirtyPkgs.clear()
+        fun labelOf(k: String, pkg: String, load: () -> String): String {
+            if (reuseAll && pkg !in dirty) knownLabels[k]?.let { if (it.isNotEmpty()) return it }
+            return load()
+        }
         val scs = shortcuts.values.toList()
         val size = iconPx
         worker.execute {
@@ -1920,7 +1912,8 @@ class MainActivity : Activity() {
             try {
                 val entries = ArrayList<AppEntry>()
                 launcherApps.getActivityList(null, me)?.forEach { a ->
-                    val l = try { a.label.toString() } catch (e: Exception) { "" }
+                    val k = "app:" + a.componentName.flattenToString()
+                    val l = labelOf(k, a.componentName.packageName) { try { a.label.toString() } catch (e: Exception) { "" } }
                     entries.add(AppEntry(a.componentName, l, a, null, false))
                 }
                 // Android TV uygulamaları (yalnızca LEANBACK_LAUNCHER girişi olanlar) LauncherApps'te çıkmaz;
@@ -1932,8 +1925,9 @@ class MainActivity : Activity() {
                         val ai = ri.activityInfo ?: continue
                         if (!ai.exported && ai.packageName != packageName) continue
                         if (!have.add(ai.packageName)) continue
-                        val l = try { ri.loadLabel(packageManager).toString() } catch (e: Exception) { "" }
-                        entries.add(AppEntry(ComponentName(ai.packageName, ai.name), l, null, ri, true))
+                        val cn = ComponentName(ai.packageName, ai.name)
+                        val l = labelOf("app:" + cn.flattenToString(), ai.packageName) { try { ri.loadLabel(packageManager).toString() } catch (e: Exception) { "" } }
+                        entries.add(AppEntry(cn, l, null, ri, true))
                     }
                 } catch (e: Exception) { }
                 // Sistem geçici olarak boş liste dönerse (kilit açılırken vb.) düzeni silmemek için yok say.
@@ -1983,6 +1977,7 @@ class MainActivity : Activity() {
             val result = snap
             main.post {
                 loading = false
+                lastReloadAt = SystemClock.elapsedRealtime()
                 if (!isDestroyed) {
                     if (result != null) applySnapshot(result)
                     if (pendingReload) { pendingReload = false; startReload() }

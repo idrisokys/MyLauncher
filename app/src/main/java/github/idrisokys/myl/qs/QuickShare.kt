@@ -42,7 +42,7 @@ import kotlin.concurrent.thread
 
 /*
  * Hızlı Paylaş (eski QuickShare uygulaması) — MyL'ye gömülü.
- * Arayüzü yoktur: ana ekrandaki Hızlı Paylaş düğmesi (dokun = aç, basılı tut = kapat) ve Paylaş menüsü girişi (QsShareActivity) vardır.
+ * Arayüzü yoktur: ana ekrandaki Hızlı Paylaş düğmesi (dokun = aç, basılı tut = kapat) ve Paylaş menüsünde "MyL ile paylaş" (MylShareActivity) vardır.
  * Aynı Wi-Fi'deki cihazlar mDNS ile bulunur, dosyalar düz TCP ile gönderilir/alınır.
  */
 

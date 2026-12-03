@@ -204,8 +204,6 @@ open class EditActivity : BaseCropActivity() {
         binding.editorToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.save_as -> startSaveFlow(overwrite = false)
-                R.id.overwrite_original -> startSaveFlow(overwrite = true)
-                R.id.set_wallpaper -> setAsWallpaper()
                 R.id.share -> shareImage()
                 else -> return@setOnMenuItemClickListener false
             }
@@ -257,7 +255,6 @@ open class EditActivity : BaseCropActivity() {
                 binding.bottomEditorCropRotateActions.root.layoutParams = params
             }
 
-            binding.editorToolbar.menu.findItem(R.id.overwrite_original).isVisible = false
         }
 
         loadDefaultImageView()
@@ -549,9 +546,14 @@ open class EditActivity : BaseCropActivity() {
         binding.bottomEditorPrimaryActions.bottomPrimaryDraw.setOnClickListener {
             bottomDrawClicked()
         }
+
+        binding.bottomEditorPrimaryActions.bottomPrimaryWallpaper.setOnClickListener {
+            setAsWallpaper()
+        }
         arrayOf(
             binding.bottomEditorPrimaryActions.bottomPrimaryFilter,
             binding.bottomEditorPrimaryActions.bottomPrimaryCropRotate,
+            binding.bottomEditorPrimaryActions.bottomPrimaryWallpaper,
             binding.bottomEditorPrimaryActions.bottomPrimaryDraw
         ).forEach {
             it.showContentDescriptionOnLongClick()

@@ -38,20 +38,60 @@ object StoragePerm {
     }
 }
 
+/**
+ * Karşıdan gelen dosya adını temizler (Rust `proto::clean_name` ile aynı kurallar): yol parçaları atılır, kontrol
+ * karakterleri ve `: * ? " < > |` → `_`, baştaki noktalar atılır; en çok [maxChars] karakter VE [maxBytes] UTF-8 bayt
+ * (dosya sistemi sınırı 255 bayt; `.rastgele.part` ve `_1` eki için pay bırakılır). Karakterler ortadan bölünmez.
+ */
+fun cleanFileName(raw: String, maxChars: Int = 120, maxBytes: Int = 200): String {
+    val n = raw.substringAfterLast('/').substringAfterLast('\\')
+        .replace(Regex("[\\u0000-\\u001f:*?\"<>|]"), "_").trimStart('.')
+    val sb = StringBuilder(); var chars = 0; var bytes = 0; var i = 0
+    while (i < n.length) {
+        val cp = n.codePointAt(i)
+        val b = when { cp < 0x80 -> 1; cp < 0x800 -> 2; cp < 0x10000 -> 3; else -> 4 }
+        if (chars + 1 > maxChars || bytes + b > maxBytes) break
+        sb.appendCodePoint(cp); chars++; bytes += b; i += Character.charCount(cp)
+    }
+    return sb.toString().ifBlank { "file" }
+}
+
 /** [name] adı klasörde varsa ad_1, ad_2… diye çakışmayan bir dosya yolu döndürür. */
 fun uniqueFile(d: File, name: String): File {
     var t = File(d, name); var n = 1
-    val base = name.substringBeforeLast('.', name); val ext = if (name.contains('.')) "." + name.substringAfterLast('.') else ""
+    // ".bashrc" gibi baştaki noktalı adlar uzantısız sayılır (".bashrc" → ".bashrc_1", "_1.bashrc" değil)
+    val dot = name.lastIndexOf('.')
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val ext = if (dot > 0) name.substring(dot) else ""
     while (t.exists()) { t = File(d, "${base}_$n$ext"); n++ }
     return t
 }
 
+/** Yolu çözümler (sembolik bağlar dahil); olmazsa mutlak yola düşer. */
+private fun canon(f: File): String = try { f.canonicalPath } catch (e: Exception) { f.absolutePath }
+
+private fun onemsizDir() = File(Environment.getExternalStorageDirectory(), ".onemsiz")
+
+/**
+ * [f], ana dizindeki ".onemsiz" klasörünün KENDİSİ ya da onu İÇEREN bir klasör (ör. depolama kökü) mü?
+ * Böyle bir öğe .onemsiz'e taşınamaz: hedef kendi alt klasörü olur ve kopyalama kendi içine sonsuza dek devam ederdi.
+ */
+fun isOnemsizRootOrParent(f: File): Boolean {
+    val d = canon(onemsizDir()); val c = canon(f)
+    return c == d || d.startsWith(if (c.endsWith(File.separator)) c else c + File.separator)
+}
+
+/** [f] tam olarak ana dizindeki ".onemsiz" klasörünün kendisi mi? */
+fun isOnemsizRoot(f: File): Boolean = canon(f) == canon(onemsizDir())
+
 /**
  * Silmek yerine dosyayı ana dizindeki gizli ".onemsiz" klasörüne taşır (aynı ad varsa ad_1, ad_2…).
  * Klasörde .nomedia olduğundan taşınan resimler hiçbir galeride görünmez; Galerim de gizli klasörleri taramaz.
+ * .onemsiz'in kendisi ya da onu içeren bir klasör verilirse false döner (bkz. [isOnemsizRootOrParent]).
  */
 fun moveToOnemsiz(f: File): Boolean = try {
-    val d = File(Environment.getExternalStorageDirectory(), ".onemsiz")
+    if (isOnemsizRootOrParent(f)) false else {
+    val d = onemsizDir()
     d.mkdirs()
     try { File(d, ".nomedia").createNewFile() } catch (e: Exception) { }
     val t = uniqueFile(d, f.name)
@@ -61,15 +101,48 @@ fun moveToOnemsiz(f: File): Boolean = try {
         if (f.copyRecursively(t, overwrite = false)) { f.deleteRecursively(); true } else { t.deleteRecursively(); false }
     } else {
         val lm = f.lastModified()
-        f.copyTo(t, overwrite = false)
+        try {
+            f.copyTo(t, overwrite = false)
+        } catch (e: FileAlreadyExistsException) {
+            throw e                       // hedef başkasına ait (yarış): silme
+        } catch (e: Exception) {
+            t.delete()                    // yarım kalan kopyayı temizle
+            throw e
+        }
         t.setLastModified(lm)
         if (f.delete()) true else { t.delete(); false }
+    }
     }
 } catch (e: Exception) { false }
 
 /** Dosya zaten ana dizindeki .onemsiz klasörünün içinde mi? (Orada "Sil" kalıcı siler; yoksa sonsuz taşıma olurdu.) */
 fun isInOnemsiz(f: File): Boolean =
     f.absolutePath.startsWith(File(Environment.getExternalStorageDirectory(), ".onemsiz").absolutePath + File.separator)
+
+/**
+ * Dosya sağlayıcının / dışarıdan gelen adreslerin açabileceği yerler: paylaşılan depolama ve önbellekteki
+ * view / myl_share / images klasörleri. Uygulamanın özel veri klasörü (/data/data/...) KAPSAM DIŞIDIR.
+ */
+fun isPublicPath(c: Context, f: File): Boolean {
+    val p = canon(f)
+    val roots = listOf(
+        Environment.getExternalStorageDirectory(),
+        File(c.cacheDir, "view"), File(c.cacheDir, "myl_share"), File(c.cacheDir, "images")
+    )
+    return roots.any { val r = canon(it); p == r || p.startsWith(r + File.separator) }
+}
+
+/**
+ * Başka bir uygulamadan (Paylaş menüsü / VIEW) gelen adres kabul edilebilir mi?
+ * - content://: kabul (kendi sağlayıcılarımız yolu zaten [isPublicPath] ile sınırlıyor).
+ * - file://: yalnızca kendi ürettiğimiz cacheDir/myl_share dosyaları; başka her yol reddedilir
+ *   (uygulamanın özel verisi dahil herhangi bir dosyayı okutmaya çalışan uygulamalara karşı).
+ */
+fun isAcceptableIncomingUri(c: Context, u: Uri): Boolean = when (u.scheme?.lowercase()) {
+    "content" -> true
+    "file" -> u.path?.let { File(it) }?.let { canon(it).startsWith(canon(File(c.cacheDir, "myl_share")) + File.separator) } ?: false
+    else -> false
+}
 
 /** Tek satırlık metin girişi diyaloğu. */
 fun Activity.promptText(title: String, init: String, ok: (String) -> Unit) {
@@ -97,7 +170,8 @@ object Notice {
     /** Mesaj süresi (ms). */
     fun duration(long: Boolean) = if (long) 3500L else 2000L
 
-    fun show(c: Context, msg: CharSequence, long: Boolean = false) {
+    /** [error]: true = kırmızı çarpı, false = yeşil onay, null = eski kelime sezgisi (dosya adı içeren mesajlarda açıkça verin). */
+    fun show(c: Context, msg: CharSequence, long: Boolean = false, error: Boolean? = null) {
         val t = msg.toString().trimEnd()
         if (t.endsWith("…") || t.endsWith("...")) return   // sürüyor: sonunda yeşil/kırmızı simge çıkacak
         val a = activityOf(c)
@@ -108,7 +182,7 @@ object Notice {
         val act: Activity = a!!
         val d = c.resources.displayMetrics.density
         clear()
-        val tv = NoticeIcon(act, !isError(msg.toString())).apply {
+        val tv = NoticeIcon(act, !(error ?: isError(msg.toString()))).apply {
             contentDescription = msg      // ekranda görünmez, erişilebilirlik için
             isClickable = false; isFocusable = false
             translationZ = 100f * d
@@ -140,8 +214,8 @@ object Notice {
     }
 
     /** Başsız (arayüzsüz) bölümler için: mesajı gösterip süre dolunca activity'yi kapatır. */
-    fun showThenFinish(a: Activity, msg: CharSequence, long: Boolean = false) {
-        show(a, msg, long)
+    fun showThenFinish(a: Activity, msg: CharSequence, long: Boolean = false, error: Boolean? = null) {
+        show(a, msg, long, error)
         Handler(Looper.getMainLooper()).postDelayed({ if (!a.isFinishing) a.finish() }, duration(long) + 150)
     }
 }

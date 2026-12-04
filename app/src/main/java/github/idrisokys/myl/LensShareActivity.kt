@@ -2,6 +2,7 @@ package github.idrisokys.myl
 
 import github.idrisokys.myl.common.LensSearch
 import github.idrisokys.myl.common.Notice
+import github.idrisokys.myl.common.isAcceptableIncomingUri
 
 import android.app.Activity
 import android.content.Intent
@@ -17,7 +18,7 @@ class LensShareActivity : Activity() {
         val uri: Uri? = intent.data ?: if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        if (uri == null) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
+        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
         val cr = contentResolver
         LensSearch.start(this) { cr.openInputStream(uri) }
         finish()

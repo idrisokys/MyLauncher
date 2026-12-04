@@ -66,6 +66,8 @@ class SendPopup(
     private var toLink = false                   // gönderim/eşitleme klasörü: false = Download (varsayılan), true = Link; sol baştaki dolu daire seçili olanı gösterir
 
     private var live: List<Peer>? = null         // null = tarama sürüyor; liste = doğrulanmış açık cihazlar
+    private var disposed = false                 // dispose() sonrası gelen gecikmiş show*() çağrıları yok sayılır (sahipsiz pencere açılmasın)
+    private var myListener: ((Int, String) -> Unit)? = null   // ReceiverService.sendListener'a BİZ yazdıysak
     private var scanGen = 0                      // eski taramanın sonucu yenisini ezmesin
 
     // ---------- Dışarıya açık ----------
@@ -93,6 +95,7 @@ class SendPopup(
     }
 
     private fun openFresh() {
+        if (disposed || act.isFinishing || act.isDestroyed) return
         closeNow(false)
         syncView = syncOnly; syncStarted = false
         statusMode = false
@@ -111,7 +114,7 @@ class SendPopup(
         showStatus(p, uris)
     }
 
-    fun dispose() = closeNow(false)
+    fun dispose() { disposed = true; closeNow(false) }
 
     // ---------- Cihaz arama ----------
     private fun startDiscovery() {
@@ -201,7 +204,13 @@ class SendPopup(
         p.setOnDismissListener { if (pw === p && !awaitingPick) { pw = null; cleanup(); onClosed?.invoke() } }
         pw = p
         refreshList()                       // pencere görünmeden önce doldur
-        if (center) p.showAtLocation(anchor(), Gravity.CENTER, 0, 0) else p.showAsDropDown(anchor(), 0, dp(6))
+        if (disposed || act.isFinishing || act.isDestroyed) { pw = null; cleanup(); return }
+        try {
+            if (center) p.showAtLocation(anchor(), Gravity.CENTER, 0, 0) else p.showAsDropDown(anchor(), 0, dp(6))
+        } catch (e: Exception) {
+            // Etkinlik kapanırken pencere belirteci geçersiz olabilir (BadTokenException)
+            pw = null; cleanup(); onClosed?.invoke()
+        }
     }
 
     private fun statusLine(color: Int) = TextView(act).apply {
@@ -387,7 +396,9 @@ class SendPopup(
         pw = null
         open()
         line1?.text = L("Gönderiliyor…", "Sending…")
-        ReceiverService.sendListener = { st, msg -> h.post { onStatus(st, msg) } }
+        val l: (Int, String) -> Unit = { st, msg -> h.post { onStatus(st, msg) } }
+        myListener = l
+        ReceiverService.sendListener = l
         try {
             Sender.submit(act, uris, p.id, toLink)
         } catch (e: Exception) {
@@ -428,7 +439,9 @@ class SendPopup(
         scanGen++
         h.removeCallbacksAndMessages(null)
         stopDiscovery()
-        ReceiverService.sendListener = null
+        // Başka bir pencerenin dinleyicisini silme: yalnızca kendi yazdığımızı temizle
+        if (myListener != null && ReceiverService.sendListener === myListener) ReceiverService.sendListener = null
+        myListener = null
         awaitingPick = false
         statusMode = false
         target = null

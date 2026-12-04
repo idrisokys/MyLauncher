@@ -222,18 +222,22 @@ object Store {
         if (childrenOrNull(dir) != null) saveOrderIn(dir, names)
     }
 
-    private fun write(dir: Uri, base: String, bytes: ByteArray, max: Int = 220, ext: String = ".url"): Boolean = synchronized(mutex) {
+    private fun write(dir: Uri, base: String, bytes: ByteArray, max: Int = 220, ext: String = ".url"): Boolean =
+        writeNamed(dir, base, bytes, max, ext) != null
+
+    /** [write] ile aynı; oluşan dosya adını döndürür (başarısızsa null). [keepName]: ad [clean]'den geçirilmez (var olan bir adı taşırken). */
+    private fun writeNamed(dir: Uri, base: String, bytes: ByteArray, max: Int = 220, ext: String = ".url", keepName: Boolean = false): String? = synchronized(mutex) {
         try {
-            val all = childrenOrNull(dir) ?: return false
+            val all = childrenOrNull(dir) ?: return null
             val taken = all.mapTo(HashSet()) { it.name.lowercase() }
-            val b = clean(base, max)
+            val b = if (keepName) base else clean(base, max)
             var name = "$b$ext"; var i = 2
             while (name.lowercase() in taken) { name = "$b ($i)$ext"; i++ }
             File(file(dir), name).writeBytes(bytes)
             // Yeni öğe listenin EN ÜSTÜNE eklenir; mevcut sıra altında aynen devam eder.
             saveOrderIn(dir, listOf(name) + ordered(all).map { it.name })
-            true
-        } catch (e: Exception) { false }
+            name
+        } catch (e: Exception) { null }
     }
 
     fun addLink(ctx: Context, dir: Uri, title: String, url: String): Boolean =
@@ -305,10 +309,16 @@ object Store {
 
     fun moveLink(ctx: Context, e: Entry, target: Uri): Boolean = synchronized(mutex) {
         try {
-            val bytes = file(e.uri).readBytes()
-            if (!write(target, e.title, bytes, 220, e.ext)) return false
-            val srcDir = Uri.fromFile(file(e.uri).parentFile ?: return false)
-            file(e.uri).delete()
+            val src = file(e.uri)
+            val srcDir = Uri.fromFile(src.parentFile ?: return false)
+            val bytes = src.readBytes()
+            // Ad olduğu gibi korunur (clean() ":" "|" gibi karakterli adları değiştirmesin)
+            val newName = writeNamed(target, e.title, bytes, 220, e.ext, keepName = true) ?: return false
+            if (!src.delete()) {
+                // Kaynak silinemedi: kopya iki yerde kalmasın
+                try { File(file(target), newName).delete() } catch (x: Exception) { }
+                return false
+            }
             renamePin(srcDir, e.name, null)
             true
         } catch (ex: Exception) { false }
@@ -328,7 +338,8 @@ object Store {
             // Hedef kaynağın içindeyse taşıma yapılmaz.
             if (dst.canonicalPath.startsWith(src.canonicalPath + File.separator)) return false
             if (!src.renameTo(dst)) {
-                if (!src.copyRecursively(dst, overwrite = false)) return false
+                val copied = try { src.copyRecursively(dst, overwrite = false) } catch (x: Exception) { false }
+                if (!copied) { dst.deleteRecursively(); return false }   // yarım kopya hedefte kalmasın (kaynak silinmedi)
                 src.deleteRecursively()
             }
             saveOrderIn(target, listOf(name) + ordered(all).map { it.name })
@@ -343,8 +354,8 @@ object Store {
             val base = clean(name, ADD_MAX)   // klasör adı da 116 ile sınırlı
             var n = base; var i = 2
             while (all.any { it.name.equals(n, true) }) { n = "$base ($i)"; i++ }
-            File(file(dir), n).mkdir()
-            saveOrderIn(dir, listOf(n) + ordered(all).map { it.name })   // yeni klasör de en üste
+            // Klasör oluşmadıysa sıralama dosyasına olmayan ad yazılmaz
+            if (File(file(dir), n).mkdir()) saveOrderIn(dir, listOf(n) + ordered(all).map { it.name })   // yeni klasör de en üste
             Unit
         } catch (e: Exception) { }
     }
@@ -373,7 +384,13 @@ object Store {
     }
 
     fun delete(ctx: Context, uri: Uri) = synchronized(mutex) {
-        try { file(uri).deleteRecursively(); Unit } catch (e: Exception) { }
+        try {
+            val f = file(uri)
+            val parent = f.parentFile
+            val ok = f.deleteRecursively()
+            if (ok && parent != null) renamePin(Uri.fromFile(parent), f.name, null)   // sabitleme kaydı da temizlensin
+            Unit
+        } catch (e: Exception) { }
     }
 
     /** "Sil": öğeyi silmez, ana dizindeki gizli .onemsiz klasörüne taşır (klasörse içeriğiyle birlikte). */

@@ -56,9 +56,12 @@ object LensSearch {
                 val srv = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")); server = srv
                 srv.soTimeout = 60000
                 val port = srv.localPort
+                // Rastgele yol belirteci: aynı cihazdaki başka bir uygulama portu tarayıp "/" isteğiyle resmi alamasın
+                val token = java.security.SecureRandom().let { rnd -> ByteArray(16).also { rnd.nextBytes(it) } }
+                    .joinToString("") { "%02x".format(it) }
                 ui.post {
                     try {
-                        app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port/"))
+                        app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port/$token"))
                             .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (e: Exception) { Notice.show(app, "Tarayıcı açılamadı", false) }
                 }
@@ -71,7 +74,7 @@ object LensSearch {
                         val line = rd.readLine() ?: ""
                         while (true) { val h = rd.readLine() ?: break; if (h.isEmpty()) break }
                         val os = c.getOutputStream()
-                        if (line.startsWith("GET / ")) {
+                        if (line.startsWith("GET /$token ")) {
                             os.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                             os.write(body); served = true
                         } else os.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())

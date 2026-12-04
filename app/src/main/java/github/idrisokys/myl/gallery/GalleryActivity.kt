@@ -203,10 +203,11 @@ open class GalleryActivity : Activity() {
 
     /** content:// / file:// adresini gerçek dosyaya çevirir; yol bulunamazsa önbelleğe kopyalar. */
     private fun resolveUri(u: Uri): File? {
-        if (u.scheme == "file") return u.path?.let { File(it) }?.takeIf { it.isFile }
+        // Dışarıdan gelen yol yalnızca paylaşılan depolama / önbellekteyse doğrudan açılır (özel veri klasörü açılmaz)
+        if (u.scheme == "file") return u.path?.let { File(it) }?.takeIf { it.isFile && isPublicPath(this, it) }
         try {
             contentResolver.query(u, arrayOf("_data"), null, null, null)?.use { c ->
-                if (c.moveToFirst()) { val p = c.getString(0); if (!p.isNullOrEmpty() && File(p).isFile) return File(p) }
+                if (c.moveToFirst()) { val p = c.getString(0); if (!p.isNullOrEmpty() && File(p).isFile && isPublicPath(this, File(p))) return File(p) }
             }
         } catch (e: Exception) {}
         return try {

@@ -369,7 +369,7 @@
             android:name=".qs.ReceiverService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
-        <receiver android:name=".qs.BootReceiver" android:exported="true">
+        <receiver android:name=".qs.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

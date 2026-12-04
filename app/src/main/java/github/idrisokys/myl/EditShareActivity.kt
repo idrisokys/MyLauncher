@@ -1,6 +1,7 @@
 package github.idrisokys.myl
 
 import github.idrisokys.myl.common.Notice
+import github.idrisokys.myl.common.isAcceptableIncomingUri
 
 import android.app.Activity
 import android.content.Intent
@@ -22,7 +23,7 @@ class EditShareActivity : Activity() {
         val uri: Uri? = intent.data ?: if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        if (uri == null) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
+        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
 
         val type = try { contentResolver.getType(uri) } catch (e: Exception) { null }
         if (type != null && type.startsWith("image/") && type !in editable) {

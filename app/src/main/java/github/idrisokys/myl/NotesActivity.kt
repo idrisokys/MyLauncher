@@ -124,8 +124,10 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val lock = remember { Mutex() }
-    var root by remember { mutableStateOf(Store.root(ctx)) }
-    LaunchedEffect(resume) { root = Store.root(ctx) }   // izin verildi/kaldırıldıysa durum güncellenir
+    // Store.root() mutex bekler ve disk işi yapar: ana thread'de değil IO'da çağrılır (ilk yüklemeye kadar boş ekran)
+    var root by remember { mutableStateOf<Uri?>(null) }
+    var rootLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(resume) { root = withContext(Dispatchers.IO) { Store.root(ctx) }; rootLoaded = true }   // izin verildi/kaldırıldıysa durum güncellenir
     var stack by remember { mutableStateOf(listOf<Entry>()) }
     var tick by remember { mutableIntStateOf(0) }
     var editMode by remember { mutableStateOf(false) }          // üstteki düzenle tuşu
@@ -153,16 +155,17 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
     // Veriler sabit olarak <ana dizin>/Link içinde tutulur; klasör seçimi yoktur.
     // Tek gereken depolama izni: Android 11+ "Tüm dosyalara erişim", daha eskilerde depolama izni.
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        root = Store.root(ctx); tick++
+        scope.launch { root = withContext(Dispatchers.IO) { Store.root(ctx) }; rootLoaded = true; tick++ }
     }
     fun requestAccess() {
         if (!Store.openAccessSettings(ctx)) permLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
     // İzin yoksa açılışta bir kez otomatik istenir
     var asked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(root) { if (root == null && !asked) { asked = true; requestAccess() } }
+    LaunchedEffect(root, rootLoaded) { if (rootLoaded && root == null && !asked) { asked = true; requestAccess() } }
 
     val rootUri = root
+    if (!rootLoaded) { Spacer(Modifier.fillMaxSize()); return }
     if (rootUri == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text(L("Notlarım", "My Notes"), style = MaterialTheme.typography.headlineMedium)
@@ -318,21 +321,20 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
     // Yenile tuşu: Link klasörünü tekrar kontrol eder (silinmişse yeniden oluşturur), artık var olmayan klasörlerden çıkar, listeyi (arama açıksa aramayı) yeniden yükler
     fun refreshAll() {
         selected = emptySet()
-        val refreshedRoot = Store.root(ctx)
-        root = refreshedRoot
-        stack = stack.takeWhile { java.io.File(it.uri.path ?: "").isDirectory }
         val q = searchQuery
-        if (q != null) {
-            searchJob?.cancel(); hits = null
-            val searchRoot = refreshedRoot
-            if (searchRoot != null) {
-                searchJob = scope.launch {
-                    hits = withContext(Dispatchers.IO) { Store.search(ctx, searchRoot, q) { isActive } }
-                }
+        if (q != null) { searchJob?.cancel(); hits = null }
+        val st = stack
+        val job = scope.launch {
+            val refreshedRoot = withContext(Dispatchers.IO) { Store.root(ctx) }   // mutex + disk: ana thread'de değil
+            root = refreshedRoot
+            stack = withContext(Dispatchers.IO) { st.takeWhile { java.io.File(it.uri.path ?: "").isDirectory } }
+            tick++
+            toast(L("Yenilendi", "Refreshed"))
+            if (q != null && refreshedRoot != null) {
+                hits = withContext(Dispatchers.IO) { Store.search(ctx, refreshedRoot, q) { isActive } }
             }
         }
-        tick++
-        toast(L("Yenilendi", "Refreshed"))
+        if (q != null) searchJob = job
     }
     // "Sabitle" / "Sabitlemeyi kaldır": hepsi sabitliyse kaldırır, değilse hepsini sabitler
     fun togglePin(items: List<Entry>) {

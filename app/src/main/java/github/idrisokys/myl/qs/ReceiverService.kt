@@ -68,6 +68,15 @@ class ReceiverService : Service() {
 
         running = true
         stateListener?.invoke()
+        // Alıcı ve ağda duyuru YALNIZCA Hızlı Paylaş açıkken başlar. Servis salt gönderim için açıldıysa dinlenmez
+        // (enabled() sözleşmesi: kullanıcı düğmeye dokunmadan hiçbir şey dinlenmez).
+        try { Identity.init(this) } catch (e: Exception) { }   // gönderim de kimliği kullanır
+        if (enabled(this)) startReceiver()
+    }
+
+    /** Alıcıyı + duyuruyu başlatır (zaten çalışıyorsa bir şey yapmaz). Hata olursa tercih kapatılır ve servis durur. */
+    private fun startReceiver() {
+        if (rx != null) return
         try {
             Identity.init(this)
             rx = Receiver(this).also { it.start() }
@@ -82,7 +91,14 @@ class ReceiverService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        val it = i ?: return START_STICKY   // sistem yeniden başlatınca intent null gelir
+        // Sistem servisi yeniden başlatınca intent null gelir. Hızlı Paylaş kapalıysa ve bekleyen gönderim yoksa
+        // servis alıcı olarak açık kalmasın.
+        val it = i ?: run {
+            if (!enabled(this) && pending.get() == 0) { stopSelf(); return START_NOT_STICKY }
+            return START_STICKY
+        }
+        // Servis salt gönderim için açılmıştı, sonra kullanıcı Hızlı Paylaş'ı açtı: alıcıyı şimdi başlat
+        if (enabled(this)) startReceiver()
         if (it.action == ACTION_SEND) {
             val cd = it.clipData
             val uris = (0 until (cd?.itemCount ?: 0)).mapNotNull { n -> cd?.getItemAt(n)?.uri }
@@ -99,6 +115,7 @@ class ReceiverService : Service() {
                 }
             }
         }
+        if (!enabled(this) && pending.get() == 0) { stopSelf(); return START_NOT_STICKY }
         return START_STICKY
     }
 

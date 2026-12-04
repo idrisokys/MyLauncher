@@ -1,13 +1,10 @@
 package github.idrisokys.myl.qs
 
 import android.content.Context
-import android.os.SystemClock
 import github.idrisokys.myl.L
 import github.idrisokys.myl.Native
 import github.idrisokys.myl.Store
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
 
 /*
  * Link / Download klasörü eşitleme: Hızlı Paylaş'ın TCP/mDNS altyapısını kullanır; Hızlı Paylaş penceresindeki (SendPopup)
@@ -51,35 +48,6 @@ object NoteSync {
         if (out.peers == 0) Peers.del(p0.svc)
         res.peers += out.peers; res.sent += out.sent; res.got += out.got
         res.errors.addAll(out.errors)
-    }
-
-    private fun reachable(p: Peer): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(p.host, p.port), 1500) }; true
-    } catch (e: Exception) { false }
-
-    /**
-     * Ağı tek seferlik tarar ve gerçekten açık (bağlanılabilen) cihazları döndürür. Arka plan iş parçacığında çağrılmalı.
-     * Hızlı Paylaş servisi açık olsa da kendi aramasını yapar (liste her seferinde sıfırdan kurulur).
-     */
-    fun scan(c: Context): List<Peer> {
-        Identity.init(c)
-        Peers.clear()
-        val disc = try { Discovery(c).also { it.browse() } } catch (e: Exception) { null }
-        try {
-            val t0 = SystemClock.uptimeMillis(); var found = -1L
-            while (true) {
-                val now = SystemClock.uptimeMillis()
-                if (found < 0 && Peers.list().isNotEmpty()) found = now
-                if (found >= 0 && now - found >= 1000) break
-                if (found < 0 && now - t0 >= 3500) break
-                Thread.sleep(150)
-            }
-            val cand = Peers.list()
-            val ok = java.util.concurrent.ConcurrentLinkedQueue<Peer>()
-            cand.map { p -> kotlin.concurrent.thread(isDaemon = true) { if (reachable(p)) ok.add(p) else Peers.del(p.svc) } }
-                .forEach { it.join(2500) }
-            return cand.filter { it in ok }
-        } finally { try { disc?.stop() } catch (e: Exception) { } }
     }
 
     /** Seçilen cihazlarla eşitler. Arka plan iş parçacığında çağrılmalı (ağ + disk). */

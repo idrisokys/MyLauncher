@@ -256,6 +256,9 @@ class Discovery(c: Context) {
 
 /** TCP sunucu: ağdaki cihazlardan gelen dosyaları kabul eder. */
 class Receiver(private val ctx: Context) {
+    private val active = java.util.concurrent.atomic.AtomicInteger(0)
+    private val MAX_CONN = 16
+    private val destLock = Any()
     private var ss: ServerSocket? = null
     /** Rust sunucusu (libmylnative.so varsa); yoksa [ss] ile Kotlin sunucusu çalışır. */
     private var rs: Native.Server? = null
@@ -324,7 +327,9 @@ class Receiver(private val ctx: Context) {
         thread(isDaemon = true, name = "qs-accept") {
             while (true) {
                 val c = try { s.accept() } catch (e: Exception) { break }
-                thread(isDaemon = true, name = "qs-rx") { handle(c) }
+                // Bağlantı başına iş parçacığı sınırsız olmasın (yalnızca Rust yüklenemezse çalışan yedek alıcı)
+                if (active.incrementAndGet() > MAX_CONN) { active.decrementAndGet(); try { c.close() } catch (e: Exception) { }; continue }
+                thread(isDaemon = true, name = "qs-rx") { try { handle(c) } finally { active.decrementAndGet() } }
             }
         }
     }
@@ -395,8 +400,8 @@ class Receiver(private val ctx: Context) {
                 }
 
                 if (len < 0) { reply(s, "400 Bad Request"); return }
-                val clean = name.substringAfterLast('/').substringAfterLast('\\')
-                    .replace(Regex("[\\u0000-\\u001f:*?\"<>|]"), "_").trimStart('.').take(120).ifBlank { "file" }
+                // Rust'taki clean_name ile aynı: en çok 120 karakter (çift birimli karakter ortadan bölünmez) ve 200 bayt
+                val clean = github.idrisokys.myl.common.cleanFileName(name)
 
                 // Paylaşılan dosyalar Download klasörüne, not eşitlemesi <ana dizin>/Link'e yazılır; izin yoksa ya da yazılamazsa alma reddedilir.
                 if (!SaveDir.direct(ctx)) { reply(s, "500 Error"); Bus.set(recvError); return }
@@ -451,10 +456,17 @@ class Receiver(private val ctx: Context) {
                 } finally {
                     if (ok) {
                         // Download'da aynı adlı dosya varsa üzerine yazılmaz: ad_1, ad_2… olarak kaydedilir
-                        val dest = github.idrisokys.myl.common.uniqueFile(d, clean)
-                        if (sync && mtime > 0) file.setLastModified(mtime)   // zaman korunur: eşitlemede "yeni olan kazanır" bunu kullanır
-                        if (sync) dest.delete()
-                        if (file.renameTo(dest)) { if (!sync) MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), null, null) }
+                        // Ad seçimi + yeniden adlandırma tek kilit altında: aynı adlı iki dosya aynı anda gelirse
+                        // ikisi aynı hedefi hesaplayıp birbirinin üzerine yazmasın
+                        var moved: File? = null
+                        synchronized(destLock) {
+                            val dest = github.idrisokys.myl.common.uniqueFile(d, clean)
+                            if (sync && mtime > 0) file.setLastModified(mtime)   // zaman korunur: eşitlemede "yeni olan kazanır" bunu kullanır
+                            if (sync) dest.delete()
+                            if (file.renameTo(dest)) moved = dest
+                        }
+                        val dd = moved
+                        if (dd != null) { if (!sync) MediaScannerConnection.scanFile(ctx, arrayOf(dd.absolutePath), null, null) }
                         else { file.delete(); ok = false }
                     } else file.delete()
                 }

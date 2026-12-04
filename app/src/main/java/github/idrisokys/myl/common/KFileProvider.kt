@@ -20,7 +20,13 @@ class KFileProvider : ContentProvider() {
                 .appendPath(f.name).appendQueryParameter("p", f.absolutePath).build()
     }
 
-    private fun file(u: Uri) = File(u.getQueryParameter("p") ?: throw FileNotFoundException())
+    /** Yalnızca paylaşılan depolama ve önbellekteki view/myl_share/images altı açılır; uygulamanın özel verisi açılmaz. */
+    private fun file(u: Uri): File {
+        val f = File(u.getQueryParameter("p") ?: throw FileNotFoundException())
+        val c = context ?: throw FileNotFoundException()
+        if (!isPublicPath(c, f)) throw FileNotFoundException()
+        return f
+    }
 
     override fun onCreate() = true
     override fun getType(u: Uri): String =

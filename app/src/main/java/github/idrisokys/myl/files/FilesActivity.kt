@@ -123,7 +123,7 @@ open class FilesActivity : Activity() {
         i.removeExtra(EXTRA_PATH)
         val d = File(p)
         if (d.isDirectory) { pendingShare = null; picking = false; browse(d) }
-        else Notice.show(this, "Klasör bulunamadı: ${d.name}", false)
+        else Notice.show(this, "Klasör bulunamadı: ${d.name}", false, error = true)
     }
 
     private fun hasPerm() = StoragePerm.has(this)
@@ -204,7 +204,7 @@ open class FilesActivity : Activity() {
                 if (f.isDirectory) browse(f) else openAny(f)
             }, {
                 savePins(pinList().filter { it.path != f.path })
-                Notice.show(this, "Sabitleme kaldırıldı: ${f.name}", false); home()
+                Notice.show(this, "Sabitleme kaldırıldı: ${f.name}", false, error = false); home()
             }, if (f.isDirectory) Icons.folder() else Icons.file())
         }
         body.addView(ScrollView(this).apply { addView(g) })
@@ -228,21 +228,28 @@ open class FilesActivity : Activity() {
     /** Açık klasörün Rust'tan gelen meta verisi (boyut/tarih/alt öğe sayısı); arama listelerinde null. */
     private var metaMap: Map<String, Native.Meta>? = null
 
-    private fun items(): List<File> {
-        val c = cur
+    private class Listing(val files: List<File>, val metas: Map<String, Native.Meta>?)
+
+    /** Klasör listesi (disk + sıralama). Yalnızca parametrelere dokunur: arka plan iş parçacığından çağrılabilir. */
+    private fun listingOf(c: File?, lst: List<File>?, showH: Boolean, pick: Boolean, pins: Set<String>): Listing {
         var metas: Map<String, Native.Meta>? = null
-        val base: List<File> = list ?: run {
+        val base: List<File> = lst ?: run {
             metas = if (c != null) Native.listDirMeta(c) else null
             val m = metas
             if (c != null && m != null) m.keys.map { File(c, it) } else (c?.listFiles()?.toList() ?: emptyList())
         }
-        metaMap = metas
-        var l = if (showHidden) base else base.filter { !it.name.startsWith(".") }
-        if (picking) l = l.filter { it.isDirectory }
+        var l = if (showH) base else base.filter { !it.name.startsWith(".") }
+        if (pick) l = l.filter { it.isDirectory }
         val sorted = l.map { it to (metas?.get(it.name)?.mtime ?: it.lastModified()) }.sortedByDescending { it.second }.map { it.first }   // tarih dosya başına tek kez okunur
         // Sabitlenenler (üç nokta → Sabitle) listenin başında durur; kendi aralarında tarih sırası korunur
-        val pins = topPins()
-        return if (pins.isEmpty()) sorted else sorted.filter { it.path in pins } + sorted.filter { it.path !in pins }
+        return Listing(if (pins.isEmpty()) sorted else sorted.filter { it.path in pins } + sorted.filter { it.path !in pins }, metas)
+    }
+
+    /** Ana thread'den (ör. "tümünü seç") kullanılan kısa yol. */
+    private fun items(): List<File> {
+        val r = listingOf(cur, list, showHidden, picking, topPins())
+        metaMap = r.metas
+        return r.files
     }
 
     /** Listede başa sabitlenen öğelerin yolları (ana ekrana sabitlemeden ayrıdır). */
@@ -282,16 +289,33 @@ open class FilesActivity : Activity() {
             sTop = oldLv.getChildAt(0)?.top ?: 0
         }
         curLv = null; curAdapter = null
-        val l = items()
-        val topPinSet = topPins()
-        // Boyut/öğe sayısı ve tarih metinleri bir kez hesaplanır; satırlar kaydırmada yeniden kurulurken diske gidilmez
-        val subTexts = ArrayList<String>(l.size); val dateTexts = ArrayList<String>(l.size)
-        val mm = metaMap
-        l.forEach { f ->
-            val m = mm?.get(f.name)
-            subTexts.add(if (m?.isDir ?: f.isDirectory) "${m?.children ?: (f.list()?.size ?: 0)} öğe" else sz(m?.size ?: f.length()))
-            dateTexts.add(df.format(Date(m?.mtime ?: f.lastModified())))
-        }
+        // Klasör listeleme (Rust yokken her öğe için lastModified/alt öğe sayısı) ana thread'i bloklamasın: arka planda
+        // hesaplanır, en son istenen sonuç ana thread'de çizilir. Arayüz durumu burada (ana thread) kopyalanır.
+        val gen = ++refreshGen
+        val c = cur; val lst = list; val showH = showHidden; val pick = picking; val topPinSet = topPins()
+        Thread {
+            val r = listingOf(c, lst, showH, pick, topPinSet)
+            val l = r.files; val mm = r.metas
+            // Boyut/öğe sayısı ve tarih metinleri bir kez hesaplanır; satırlar kaydırmada yeniden kurulurken diske gidilmez
+            val fmt = SimpleDateFormat("dd HH:mm", Locale.getDefault())   // SimpleDateFormat iş parçacığı güvenli değil: yerel örnek
+            val subTexts = ArrayList<String>(l.size); val dateTexts = ArrayList<String>(l.size)
+            l.forEach { f ->
+                val m = mm?.get(f.name)
+                subTexts.add(if (m?.isDir ?: f.isDirectory) "${m?.children ?: (f.list()?.size ?: 0)} öğe" else sz(m?.size ?: f.length()))
+                dateTexts.add(fmt.format(Date(m?.mtime ?: f.lastModified())))
+            }
+            runOnUiThread {
+                if (gen != refreshGen || isFinishing || isDestroyed) return@runOnUiThread   // daha yeni bir yenileme var
+                metaMap = mm
+                buildList(l, topPinSet, subTexts, dateTexts, keepScroll, sPos, sTop)
+            }
+        }.start()
+    }
+
+    private var refreshGen = 0
+
+    /** [refresh]'in arayüz kısmı (ana thread): hazır listeden ListView'i kurar. */
+    private fun buildList(l: List<File>, topPinSet: Set<String>, subTexts: List<String>, dateTexts: List<String>, keepScroll: Boolean, sPos: Int, sTop: Int) {
         updateChrome()
         val lv = ListView(this).apply { divider = ColorDrawable(0xFF457467.toInt()); dividerHeight = dp(1); setBackgroundColor(Color.TRANSPARENT) }
         curLv = lv
@@ -413,15 +437,16 @@ open class FilesActivity : Activity() {
     /** "Sil": öğeleri silmez, ana dizindeki gizli .onemsiz klasörüne taşır. .onemsiz içindekiler onayla kalıcı silinir. */
     private fun deleteItems(x: List<File>) {
         sel.clear()
-        val purge = x.filter { isInOnemsiz(it) }
-        val soft = x.filter { !isInOnemsiz(it) }
+        // .onemsiz'in kendisi (ya da içindekiler) .onemsiz'e taşınamaz: onaylı kalıcı silmeye gider
+        val purge = x.filter { isInOnemsiz(it) || isOnemsizRoot(it) }
+        val soft = x.filter { it !in purge }
         fun done(msg: String) {
             if (list != null) list = list!!.filter { it.exists() }
             refresh(true)
             if (msg.isNotEmpty()) Notice.show(this, msg, false)
         }
         fun purgeAsk() {
-            if (purge.isEmpty()) return
+            if (purge.isEmpty() || isFinishing || isDestroyed) return
             AlertDialog.Builder(this).setMessage("${purge.size} öğe kalıcı olarak silinsin mi?").setPositiveButton("Sil") { _, _ ->
                 Thread { purge.forEach { it.deleteRecursively() }; runOnUiThread { done("${purge.size} öğe silindi") } }.start()
             }.setNegativeButton("İptal", null).show()
@@ -483,7 +508,7 @@ open class FilesActivity : Activity() {
                 }
             } catch (e: Exception) { ok = false; dest.deleteRecursively() }
             runOnUiThread {
-                Notice.show(this, if (ok) "Çıkarıldı: ${dest.name}" else "Zip açılamadı", true)
+                Notice.show(this, if (ok) "Çıkarıldı: ${dest.name}" else "Zip açılamadı", true, error = !ok)
                 if (list != null) list = list!! + (if (ok) listOf(dest) else emptyList())
                 refresh()
             }
@@ -527,7 +552,7 @@ open class FilesActivity : Activity() {
                 }
             } catch (e: Exception) { ok = false; try { dest.delete() } catch (t: Exception) {} }
             runOnUiThread {
-                Notice.show(this, if (ok) "Ziplendi: ${dest.name}" else "Zip oluşturulamadı", true)
+                Notice.show(this, if (ok) "Ziplendi: ${dest.name}" else "Zip oluşturulamadı", true, error = !ok)
                 if (ok) {
                     if (list != null) list = list!! + dest
                     try { MediaScannerConnection.scanFile(this, arrayOf(dest.path), null, null) } catch (e: Exception) {}
@@ -602,13 +627,30 @@ open class FilesActivity : Activity() {
     private fun paste() {
         val d = cur ?: return; val its = clip; val mv = cut; clip = listOf()
         Thread {
+            var failed = 0
+            val dCanon = try { d.canonicalPath } catch (e: Exception) { d.absolutePath }
             its.forEach { f ->
+                // Aynı klasörde "Taşı": yapılacak bir şey yok (ad "_kopya1"e dönmesin)
+                if (mv && (try { f.parentFile?.canonicalPath } catch (e: Exception) { null }) == dCanon) return@forEach
                 var t = File(d, f.name); var n = 1
                 while (t.exists()) { t = File(d, "${f.nameWithoutExtension}_kopya$n" + (if (f.extension.isEmpty()) "" else "." + f.extension)); n++ }
-                if (f.isDirectory && (t.path + "/").startsWith(f.path + "/")) return@forEach
-                try { if (mv) { if (!f.renameTo(t)) { f.copyRecursively(t); f.deleteRecursively() } } else f.copyRecursively(t) } catch (e: Exception) {}
+                if (f.isDirectory && (t.path + "/").startsWith(f.path + "/")) { failed++; return@forEach }   // klasör kendi içine
+                var copying = false; var copied = false
+                try {
+                    if (mv && f.renameTo(t)) return@forEach
+                    copying = true
+                    copied = f.copyRecursively(t)
+                    if (!copied) { failed++; t.deleteRecursively(); return@forEach }   // yarım kopya kalmasın (kaynak silinmedi)
+                    if (mv && !f.deleteRecursively()) failed++                          // kopya tamam ama kaynak silinemedi: kopya KORUNUR
+                } catch (e: Exception) {
+                    failed++
+                    if (copying && !copied) t.deleteRecursively()                       // yarım kopyayı temizle
+                }
             }
-            runOnUiThread { refresh() }
+            runOnUiThread {
+                refresh()
+                if (failed > 0 && !isFinishing && !isDestroyed) Notice.show(this, "$failed öğe yapıştırılamadı", true, error = true)
+            }
         }.start()
     }
 
@@ -694,6 +736,7 @@ open class FilesActivity : Activity() {
             else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { us.addAll(it) }
         } catch (e: Exception) {}
         i.clipData?.let { cd -> for (k in 0 until cd.itemCount) cd.getItemAt(k).uri?.let { us.add(it) } }
+        us.retainAll { isAcceptableIncomingUri(this, it) }   // file:// ve bilinmeyen şemalar dışarıdan kabul edilmez
         if (us.isEmpty()) { Notice.show(this, "Paylaşılan dosya bulunamadı", false); return }
         pendingShare = us.toList()
         picking = true; list = null; sel.clear(); editMode = false
@@ -768,7 +811,7 @@ open class FilesActivity : Activity() {
                     else -> "${saved.size}/${us.size} dosya kaydedildi"
                 }
                 Notice.show(this, msg, true)
-                browse(dest)
+                if (!isFinishing && !isDestroyed) browse(dest)
             }
             if (saved.isNotEmpty()) try { MediaScannerConnection.scanFile(this, saved.toTypedArray(), null, null) } catch (e: Exception) {}
         }.start()

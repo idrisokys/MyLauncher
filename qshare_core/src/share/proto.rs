@@ -105,8 +105,10 @@ pub fn is_note_name(n: &str) -> bool {
     !l.ends_with(".part") && (l.ends_with(".url") || l.ends_with(".txt"))
 }
 
+const MAX_NAME_BYTES: usize = 200;
+
 /// Android ile aynı temizleme: yol parçaları atılır, kontrol karakterleri ve `: * ? " < > |` → `_`,
-/// baştaki noktalar atılır, en çok 120 karakter.
+/// baştaki noktalar atılır, en çok 120 karakter ve 200 bayt.
 pub fn clean_name(s: &str) -> String {
     let n = s.rsplit('/').next().unwrap_or(s);
     let n = n.rsplit('\\').next().unwrap_or(n);
@@ -114,7 +116,11 @@ pub fn clean_name(s: &str) -> String {
         .chars()
         .map(|c| if (c as u32) < 32 || ":*?\"<>|".contains(c) { '_' } else { c })
         .collect();
-    let n: String = n.trim_start_matches('.').chars().take(120).collect();
+    let mut n: String = n.trim_start_matches('.').chars().take(120).collect();
+    // Dosya sistemi sınırı karakter değil bayt (255): `.rastgele.part` ve ` (2)` eki için pay bırak.
+    while n.len() > MAX_NAME_BYTES {
+        n.pop();
+    }
     if n.is_empty() { "file".to_string() } else { n }
 }
 
@@ -333,6 +339,8 @@ mod tests {
         assert_eq!(clean_name("...gizli"), "gizli");
         assert_eq!(clean_name("..."), "file");
         assert_eq!(clean_name(&"a".repeat(300)).chars().count(), 120);
+        let uzun = clean_name(&"あ".repeat(300));
+        assert!(uzun.len() <= 200 && !uzun.is_empty());
     }
 
     #[test]

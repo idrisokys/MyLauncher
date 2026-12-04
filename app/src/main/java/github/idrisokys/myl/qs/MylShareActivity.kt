@@ -1,6 +1,7 @@
 package github.idrisokys.myl.qs
 
 import github.idrisokys.myl.common.Notice
+import github.idrisokys.myl.common.isAcceptableIncomingUri
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -46,6 +47,8 @@ class MylShareActivity : Activity() {
                 if (u != null) out.add(u)
             }
         }
+        // Dışarıdan gelen file:// ve bilinmeyen şemalı adresler atılır (kendi myl_share dosyalarımız aşağıda eklenir)
+        out.removeAll { !isAcceptableIncomingUri(this, it) }
         // Dosya yoksa ama metin/bağlantı paylaşıldıysa: geçici bir .txt dosyası olarak gönderilir
         if (out.isEmpty()) {
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()

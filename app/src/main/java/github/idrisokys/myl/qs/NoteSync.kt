@@ -71,4 +71,50 @@ object NoteSync {
         } finally { Hold.release() }
         return res
     }
+
+    /**
+     * Otomatik eşitleme: Hızlı Paylaş açıldığında (uygulama/telefon açılışı dahil) ağdaki açık cihazlar BİR kez aranır ve
+     * bulunanlarla eşitlenir. Eşitleme yalnızca yeni/değişen dosyaları gönderip aldığından aktarılacak bir şey yoksa hiçbir
+     * şey olmaz. Cihaz bulunamazsa ya da hata olursa tekrar denenmez; sonrası ⇄ düğmesiyle elle yapılır. Bu cihazdan sonra
+     * açılan cihaz kendi eşitlemesini başlatır (tek taraflı eşitleme iki yönü de yürütür).
+     * Arka plan iş parçacığında kendi başına çalışır; çağıran beklemez.
+     */
+    fun autoOnce(c: Context) {
+        val app = c.applicationContext
+        kotlin.concurrent.thread(isDaemon = true, name = "qs-autosync") {
+            var disc: Discovery? = null
+            try {
+                if (!Store.hasAccess(app) || Store.root(app) == null) return@thread
+                Identity.init(app)
+                disc = Discovery(app).also { it.browse() }
+                // Ağ (Wi-Fi) telefon açılışında geç gelebilir: hiç cihaz çıkmazsa 8 sn'ye kadar beklenir.
+                val t0 = android.os.SystemClock.uptimeMillis(); var found = -1L
+                while (true) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (found < 0 && Peers.list().isNotEmpty()) found = now
+                    if (found >= 0 && now - found >= 1500) break      // ilk cihazdan sonra diğerlerine kısa süre tanı
+                    if (found < 0 && now - t0 >= 8000) break
+                    Thread.sleep(150)
+                }
+                try { disc?.stop() } catch (e: Exception) { }
+                disc = null
+                // Bayat kayıtları ele: her cihaza kısa bir bağlantı denemesi (paralel)
+                val cand = Peers.list()
+                if (cand.isEmpty()) return@thread
+                val ok = java.util.concurrent.ConcurrentLinkedQueue<Peer>()
+                cand.map { p -> kotlin.concurrent.thread(isDaemon = true) {
+                    val up = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(p.host, p.port), 1500) }; true } catch (e: Exception) { false }
+                    if (up) ok.add(p) else Peers.del(p.svc)
+                } }.forEach { try { it.join(2500) } catch (e: InterruptedException) { } }
+                val alive = cand.filter { it in ok }
+                if (alive.isEmpty()) return@thread
+                val r = run(app, alive)
+                // Sessiz: yalnızca bir şey aktarıldıysa ya da hata olduysa kısa mesaj
+                if (r.error != null || r.errors.isNotEmpty() || r.sent + r.got > 0) Bus.set(r.message())
+            } catch (e: Exception) {
+            } finally {
+                try { disc?.stop() } catch (e: Exception) { }
+            }
+        }
+    }
 }

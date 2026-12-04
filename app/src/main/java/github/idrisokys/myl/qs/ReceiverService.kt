@@ -24,6 +24,7 @@ class ReceiverService : Service() {
     private var disc: Discovery? = null
     private val io = Executors.newSingleThreadExecutor()
     private val pending = AtomicInteger(0)
+    private var autoSynced = false   // bu servis ömründe açılıştaki otomatik eşitleme bir kez denenir
 
     companion object {
         @Volatile var running = false
@@ -90,6 +91,8 @@ class ReceiverService : Service() {
             // Yalnızca kendini duyurur (kayıt). Çevredeki cihazları sürekli aramak (mDNS sorguları) pil harcar;
             // gönderirken Paylaş penceresi / eşitleme kendi tek seferlik taramasını yapar.
             disc = Discovery(this).also { it.register(rx!!.port) }
+            // Açılışta (telefon açılışı / düğmeyle açma) açık cihazlarla bir kez eşitlemeyi dene
+            if (!autoSynced) { autoSynced = true; NoteSync.autoOnce(this) }
         } catch (e: Exception) {
             // Port/ağ hatası: tercih kapatılır, servis düzgünce durur (düğme "kapalı" görünür)
             prefs(this).edit().putBoolean("on", false).apply()

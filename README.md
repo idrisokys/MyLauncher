@@ -37,3 +37,8 @@ Testler: `cd qshare_core && cargo test --release` (protokol + eşitleme, uçtan 
 - `GalleryActivity`: sıralama karşılaştırmasında dosya başına tek `lastModified()`; `CropWallpaperActivity.render()` arka plan iş parçacığında.
 
 Bu değişiklikler Rust derleyicisi / Android SDK olmayan bir ortamda yazıldı: ilk CI çalıştırmasında derleme hatası çıkabilir.
+
+
+## Otomatik eşitleme
+
+Hızlı Paylaş açılınca (telefon açılışı dahil) `NoteSync.autoOnce` ağdaki açık cihazları bir kez arar ve Link klasörünü eşitler; aktarılacak bir şey yoksa sessiz kalır, hata/aktarım olursa kısa mesaj gösterir. Tekrar denenmez; sonrası Notlarım'daki ⇄ ile.

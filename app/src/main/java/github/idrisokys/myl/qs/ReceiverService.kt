@@ -24,7 +24,7 @@ class ReceiverService : Service() {
     private var disc: Discovery? = null
     private val io = Executors.newSingleThreadExecutor()
     private val pending = AtomicInteger(0)
-    private var autoSynced = false   // bu servis ömründe açılıştaki otomatik eşitleme bir kez denenir
+    private var netCb: android.net.ConnectivityManager.NetworkCallback? = null   // ağ gelince/değişince otomatik eşitleme
 
     companion object {
         @Volatile var running = false
@@ -91,13 +91,29 @@ class ReceiverService : Service() {
             // Yalnızca kendini duyurur (kayıt). Çevredeki cihazları sürekli aramak (mDNS sorguları) pil harcar;
             // gönderirken Paylaş penceresi / eşitleme kendi tek seferlik taramasını yapar.
             disc = Discovery(this).also { it.register(rx!!.port) }
-            // Açılışta (telefon açılışı / düğmeyle açma) açık cihazlarla bir kez eşitlemeyi dene
-            if (!autoSynced) { autoSynced = true; NoteSync.autoOnce(this) }
+            watchNetwork()   // ağ bağlantısı gelince (açılışta hemen dahil) cihaz taraması + eşitleme
+            NoteSync.autoScan(this)
         } catch (e: Exception) {
             // Port/ağ hatası: tercih kapatılır, servis düzgünce durur (düğme "kapalı" görünür)
             prefs(this).edit().putBoolean("on", false).apply()
             stopSelf()
         }
+    }
+
+    /** Wi-Fi/ağ bağlanınca ya da değişince otomatik tarama + eşitleme tetikler (NoteSync.autoScan kendi içinde birleştirir). */
+    private fun watchNetwork() {
+        if (netCb != null) return
+        try {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(n: android.net.Network) {
+                    // Ağ yeni geldi: servislerin yayına geçmesi için kısa bekleyip tara
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (rx != null) NoteSync.autoScan(this@ReceiverService) }, 2500)
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            netCb = cb
+        } catch (e: Exception) { }
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
@@ -139,6 +155,8 @@ class ReceiverService : Service() {
         running = false
         stateListener?.invoke()
         io.shutdown()
+        try { netCb?.let { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } } catch (e: Exception) { }
+        netCb = null
         try { disc?.stop() } catch (e: Exception) { }
         try { rx?.stop() } catch (e: Exception) { }
         super.onDestroy()

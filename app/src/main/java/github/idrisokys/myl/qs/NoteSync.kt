@@ -72,48 +72,59 @@ object NoteSync {
         return res
     }
 
+    private val autoRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var autoLast = 0L
+
     /**
-     * Otomatik eşitleme: Hızlı Paylaş açıldığında (uygulama/telefon açılışı dahil) ağdaki açık cihazlar BİR kez aranır ve
-     * bulunanlarla eşitlenir. Eşitleme yalnızca yeni/değişen dosyaları gönderip aldığından aktarılacak bir şey yoksa hiçbir
-     * şey olmaz. Cihaz bulunamazsa ya da hata olursa tekrar denenmez; sonrası ⇄ düğmesiyle elle yapılır. Bu cihazdan sonra
-     * açılan cihaz kendi eşitlemesini başlatır (tek taraflı eşitleme iki yönü de yürütür).
-     * Arka plan iş parçacığında kendi başına çalışır; çağıran beklemez.
+     * Otomatik eşitleme KURALI: Hızlı Paylaş açıkken (servis başlayınca ve ağ bağlantısı gelince/değişince) cihaz taraması
+     * yapılır ve bulunan açık cihazlarla eşitlenir. Eşitleme yalnızca yeni/değişen dosyaları gönderir/alır; fark yoksa
+     * sessiz kalır. Aynı anda tek tarama çalışır; art arda tetiklemeler 20 sn içinde birleştirilir.
+     * Arka plan iş parçacığında çalışır; çağıran beklemez.
      */
-    fun autoOnce(c: Context) {
+    fun autoScan(c: Context) {
         val app = c.applicationContext
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (autoLast != 0L && now - autoLast < 20_000) return
+        if (!autoRunning.compareAndSet(false, true)) return
+        autoLast = now
         kotlin.concurrent.thread(isDaemon = true, name = "qs-autosync") {
             var disc: Discovery? = null
             try {
-                if (!Store.hasAccess(app) || Store.root(app) == null) return@thread
+                if (!ReceiverService.enabled(app)) return@thread
+                if (!Store.hasAccess(app) || Store.root(app) == null) { android.util.Log.w("QS", "otomatik eşitleme: depolama izni/Link klasörü yok"); return@thread }
                 Identity.init(app)
                 disc = Discovery(app).also { it.browse() }
-                // Ağ (Wi-Fi) telefon açılışında geç gelebilir: hiç cihaz çıkmazsa 8 sn'ye kadar beklenir.
+                // Ağ telefon açılışında geç gelebilir: hiç cihaz çıkmazsa 10 sn'ye kadar beklenir.
                 val t0 = android.os.SystemClock.uptimeMillis(); var found = -1L
                 while (true) {
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (found < 0 && Peers.list().isNotEmpty()) found = now
-                    if (found >= 0 && now - found >= 1500) break      // ilk cihazdan sonra diğerlerine kısa süre tanı
-                    if (found < 0 && now - t0 >= 8000) break
+                    val t = android.os.SystemClock.uptimeMillis()
+                    if (found < 0 && Peers.list().isNotEmpty()) found = t
+                    if (found >= 0 && t - found >= 2000) break        // ilk cihazdan sonra diğerlerine süre tanı
+                    if (found < 0 && t - t0 >= 10_000) break
                     Thread.sleep(150)
                 }
                 try { disc?.stop() } catch (e: Exception) { }
                 disc = null
-                // Bayat kayıtları ele: her cihaza kısa bir bağlantı denemesi (paralel)
                 val cand = Peers.list()
+                android.util.Log.d("QS", "otomatik eşitleme: ${cand.size} cihaz bulundu")
                 if (cand.isEmpty()) return@thread
+                // Bayat kayıtları ele: her cihaza kısa bir bağlantı denemesi (paralel)
                 val ok = java.util.concurrent.ConcurrentLinkedQueue<Peer>()
                 cand.map { p -> kotlin.concurrent.thread(isDaemon = true) {
-                    val up = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(p.host, p.port), 1500) }; true } catch (e: Exception) { false }
+                    val up = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(p.host, p.port), 2000) }; true } catch (e: Exception) { false }
                     if (up) ok.add(p) else Peers.del(p.svc)
-                } }.forEach { try { it.join(2500) } catch (e: InterruptedException) { } }
+                } }.forEach { try { it.join(3000) } catch (e: InterruptedException) { } }
                 val alive = cand.filter { it in ok }
                 if (alive.isEmpty()) return@thread
                 val r = run(app, alive)
+                android.util.Log.d("QS", "otomatik eşitleme: ${r.message()}")
                 // Sessiz: yalnızca bir şey aktarıldıysa ya da hata olduysa kısa mesaj
                 if (r.error != null || r.errors.isNotEmpty() || r.sent + r.got > 0) Bus.set(r.message())
             } catch (e: Exception) {
+                android.util.Log.w("QS", "otomatik eşitleme hatası", e)
             } finally {
                 try { disc?.stop() } catch (e: Exception) { }
+                autoRunning.set(false)
             }
         }
     }

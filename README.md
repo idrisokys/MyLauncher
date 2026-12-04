@@ -41,4 +41,4 @@ Bu değişiklikler Rust derleyicisi / Android SDK olmayan bir ortamda yazıldı:
 
 ## Otomatik eşitleme
 
-Hızlı Paylaş açılınca (telefon açılışı dahil) `NoteSync.autoOnce` ağdaki açık cihazları bir kez arar ve Link klasörünü eşitler; aktarılacak bir şey yoksa sessiz kalır, hata/aktarım olursa kısa mesaj gösterir. Tekrar denenmez; sonrası Notlarım'daki ⇄ ile.
+Hızlı Paylaş açıkken (servis başlayınca ve ağ gelince/değişince) `NoteSync.autoScan` cihaz taraması yapar ve bulunan açık cihazlarla Link klasörünü eşitler; fark yoksa sessiz kalır. Art arda tetiklemeler 20 sn içinde birleşir. Günlük: logcat etiketi `QS`.

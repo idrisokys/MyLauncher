@@ -2,7 +2,6 @@
 //! Klasör yürüyüşü ve sıralama Kotlin'de kalır; burada yalnızca verilen dosyalar paralel okunup eşleştirilir.
 
 use crate::util::par_map;
-use std::fs;
 use unicode_normalization::UnicodeNormalization;
 
 pub struct HitInfo {
@@ -69,7 +68,7 @@ fn strip_bom(s: &str) -> &str {
 }
 
 fn read_text(path: &str) -> Option<String> {
-    fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+    crate::util::read_capped(path).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// Kotlin `readLines().map { trim().removePrefix(BOM) }`

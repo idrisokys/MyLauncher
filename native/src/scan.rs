@@ -7,6 +7,7 @@
 use crate::util::cpu_threads;
 use std::collections::HashSet;
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -37,10 +38,12 @@ pub fn scan_media(root: &str, skip: &str, exts: &HashSet<String>) -> Vec<Found> 
             s.spawn(|| {
                 let mut local: Vec<Found> = Vec::new();
                 loop {
-                    let next = queue.lock().unwrap().pop();
+                    let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop();
                     match next {
                         Some(dir) => {
-                            visit(&dir, &skip_p, exts, &queue, &pending, &mut local);
+                            // C1: visit() paniklese bile `pending` AZALMALI; yoksa diğer iş parçacıkları sonsuza dek bekler (tarama asılır).
+                            // Panik eden klasör atlanır, tarama kalanıyla sürer.
+                            let _ = catch_unwind(AssertUnwindSafe(|| visit(&dir, &skip_p, exts, &queue, &pending, &mut local)));
                             pending.fetch_sub(1, Ordering::AcqRel);
                         }
                         None => {
@@ -103,7 +106,7 @@ fn visit(
                 continue;
             }
             pending.fetch_add(1, Ordering::AcqRel);
-            queue.lock().unwrap().push(path);
+            queue.lock().unwrap_or_else(|e| e.into_inner()).push(path);
         } else if is_file {
             let ext = match name.rsplit_once('.') {
                 Some((_, e)) => e.to_ascii_lowercase(),
@@ -120,3 +123,28 @@ fn visit(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_media_skips_hidden_and_skip_dir() {
+        let d = std::env::temp_dir().join(format!("myl_scan_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("alt/derin")).unwrap();
+        fs::create_dir_all(d.join(".gizli")).unwrap();
+        fs::create_dir_all(d.join("Android")).unwrap();
+        for f in ["a.jpg", "alt/b.PNG", "alt/derin/c.jpg", "alt/not.txt", ".gizli/d.jpg", "Android/e.jpg", ".f.jpg"] {
+            fs::write(d.join(f), "x").unwrap();
+        }
+        let exts: HashSet<String> = ["jpg", "png"].iter().map(|s| s.to_string()).collect();
+        let skip = d.join("Android");
+        let r = scan_media(d.to_str().unwrap(), skip.to_str().unwrap(), &exts);
+        let mut names: Vec<String> = r.iter().map(|f| f.path.trim_start_matches(d.to_str().unwrap()).to_string()).collect();
+        names.sort();
+        assert_eq!(names, vec!["/a.jpg", "/alt/b.PNG", "/alt/derin/c.jpg"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+

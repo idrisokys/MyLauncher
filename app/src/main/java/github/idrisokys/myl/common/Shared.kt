@@ -38,14 +38,21 @@ object StoragePerm {
     }
 }
 
+/** Görünmez / yön değiştiren / biçim denetim karakterleri (Rust `proto::is_spoof_char` ile AYNI küme): DEL+C1, U+00AD, U+061C, U+180E, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF, U+FFF9-FFFB. */
+private const val SPOOF = "\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+
+/** Karşıdan gelen cihaz adı gibi ekranda gösterilecek metinden kontrol/bidi/görünmez karakterleri `_` yapar (boşsa "?"). */
+fun cleanLabel(raw: String): String =
+    raw.replace(Regex("[\\u0000-\\u001f$SPOOF]"), "_").trim().ifEmpty { "?" }
+
 /**
- * Karşıdan gelen dosya adını temizler (Rust `proto::clean_name` ile aynı kurallar): yol parçaları atılır, kontrol
- * karakterleri ve `: * ? " < > |` → `_`, baştaki noktalar atılır; en çok [maxChars] karakter VE [maxBytes] UTF-8 bayt
+ * Karşıdan gelen dosya adını temizler (Rust `proto::clean_name` ile aynı kurallar): yol parçaları atılır, kontrol/bidi/görünmez
+ * karakterler ve `: * ? " < > |` → `_`, baştaki noktalar atılır; en çok [maxChars] karakter VE [maxBytes] UTF-8 bayt
  * (dosya sistemi sınırı 255 bayt; `.rastgele.part` ve `_1` eki için pay bırakılır). Karakterler ortadan bölünmez.
  */
 fun cleanFileName(raw: String, maxChars: Int = 120, maxBytes: Int = 200): String {
     val n = raw.substringAfterLast('/').substringAfterLast('\\')
-        .replace(Regex("[\\u0000-\\u001f:*?\"<>|]"), "_").trimStart('.')
+        .replace(Regex("[\\u0000-\\u001f:*?\"<>|$SPOOF]"), "_").trimStart('.')
     val sb = StringBuilder(); var chars = 0; var bytes = 0; var i = 0
     while (i < n.length) {
         val cp = n.codePointAt(i)

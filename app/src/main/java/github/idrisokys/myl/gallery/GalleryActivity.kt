@@ -531,6 +531,7 @@ open class GalleryActivity : Activity() {
 
     /** Disk önbelleği: küçük resimler (ve video kareleri) uygulama yeniden açılınca tekrar çözülmesin. */
     private val thumbDir by lazy { File(cacheDir, "thumbs") }
+    private val thumbPuts = java.util.concurrent.atomic.AtomicInteger()
 
     private fun loadThumb(f: File): Bitmap? {
         thumbs.get(f.path)?.let { return it }
@@ -539,7 +540,8 @@ open class GalleryActivity : Activity() {
         var b = Native.thumbGet(f, thumbDir, tag)                       // Rust: diskteki JPEG
         if (b == null) {
             b = if (vid) videoFrame(f, 360) else decodeImg(f, 360, false)
-            if (b != null) Native.thumbPut(f, thumbDir, tag, b)         // Rust: JPEG olarak yaz (anahtar: yol+boyut+tarih)
+            // Rust: JPEG olarak yaz (anahtar: yol+boyut+tarih). K2/K3: her 300 yazımda bir budama (uzun oturumda 96 MB aşılmasın, öksüz girdiler yaşlansın)
+            if (b != null && Native.thumbPut(f, thumbDir, tag, b) && thumbPuts.incrementAndGet() % 300 == 0) Native.thumbTrim(thumbDir, THUMB_CACHE_MAX)
         }
         if (b != null) thumbs.put(f.path, b)
         return b

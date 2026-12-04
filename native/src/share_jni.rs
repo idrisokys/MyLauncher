@@ -25,7 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Olay türleri (Kotlin `Native.EV_*` ile aynı): 1 alınıyor(ad), 2 alındı(ad, klasör), 3 alma yarım kaldı(ad),
-/// 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bağlantı bitti.
+/// 4 eşitleme dosyaları değiştirdi, 5 bağlantı başladı, 6 bağlantı bitti, 7 pano metni geldi (ad alanında metin).
 type Ev = (u8, String, String);
 
 /// Olay kuyruğunun en büyük uzunluğu (Kotlin dinlemiyorsa bellek şişmesin).

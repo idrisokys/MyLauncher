@@ -34,6 +34,7 @@ class ReceiverService : Service() {
         /** Gönderim durumu: 0 = sürüyor, 1 = tamamlandı, 2 = hata. Yalnızca Paylaş penceresi açıkken doludur; boşsa [eventListener] kullanılır. */
         @Volatile var sendListener: ((Int, String) -> Unit)? = null
         const val ACTION_SEND = "github.idrisokys.myl.qs.SEND"
+        const val ACTION_RESTART = "github.idrisokys.myl.qs.RESTART"
 
         private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("qs_cfg", 0)
         /** Hızlı Paylaş açık mı? Varsayılan KAPALI: kullanıcı düğmeye dokunmadan hiçbir şey dinlenmez. */
@@ -45,6 +46,12 @@ class ReceiverService : Service() {
         fun start(c: Context) {
             prefs(c).edit().putBoolean("on", true).apply()
             c.startForegroundService(Intent(c, ReceiverService::class.java))
+        }
+
+        /** Link klasörü konumu değişince çağrılır: Hızlı Paylaş AÇIKSA alıcı yeni konumla yeniden başlar (kapalıysa hiçbir şey yapmaz). */
+        fun restartIfOn(c: Context) {
+            if (!enabled(c) || !running) return
+            c.startForegroundService(Intent(c, ReceiverService::class.java).setAction(ACTION_RESTART))
         }
 
         fun stop(c: Context) {
@@ -96,6 +103,12 @@ class ReceiverService : Service() {
         val it = i ?: run {
             if (!enabled(this) && pending.get() == 0) { stopSelf(); return START_NOT_STICKY }
             return START_STICKY
+        }
+        // Link klasörü değişti: sunucu eski konumla başlamıştı, alıcıyı + duyuruyu kapatıp yeni Store.dataDir() ile yeniden başlat
+        if (it.action == ACTION_RESTART && enabled(this)) {
+            try { disc?.stop() } catch (e: Exception) { }
+            try { rx?.stop() } catch (e: Exception) { }
+            disc = null; rx = null
         }
         // Servis salt gönderim için açılmıştı, sonra kullanıcı Hızlı Paylaş'ı açtı: alıcıyı şimdi başlat
         if (enabled(this)) startReceiver()

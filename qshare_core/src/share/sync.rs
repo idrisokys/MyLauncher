@@ -127,13 +127,33 @@ pub fn dev_dir(name: &str) -> String {
 }
 
 /// Cihaz klasörünü (ve içindeki `.qs-device` işaretini) hazırlar.
+/// Y4: aynı adlı, işaretsiz ve içinde (gizli olmayan) öğe bulunan BİR KLASÖR zaten varsa (örn. kullanıcının kendi klasörü bir
+/// cihaz adıyla aynı) işaretlenmez ve hata döner; yoksa o klasör sonraki eşitlemelerde "karşı cihaz kopyası" sayılıp içindeki
+/// kullanıcı dosyaları silinebilirdi.
 pub fn ensure_dev_dir(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
     let mark = dir.join(DEV_MARK);
+    if !mark.exists() && dir.is_dir() && has_visible_entries(dir) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            l(
+                "aynı adlı bir klasör zaten var (cihaz klasörü değil); klasörü yeniden adlandırın ya da taşıyın",
+                "a folder with this name already exists (not a device folder); rename or move that folder",
+            ),
+        ));
+    }
+    fs::create_dir_all(dir)?;
     if !mark.exists() {
         fs::write(mark, b"")?;
     }
     Ok(())
+}
+
+/// Klasörde adı `.` ile başlamayan en az bir öğe var mı (okunamazsa true: temkinli).
+fn has_visible_entries(dir: &Path) -> bool {
+    match fs::read_dir(dir) {
+        Ok(rd) => rd.flatten().any(|e| !e.file_name().to_string_lossy().starts_with('.')),
+        Err(_) => true,
+    }
 }
 
 /// Karşı taraf zamanı saniye olarak bildirirse (1e11'den küçük) milisaniyeye çevirir.
@@ -147,16 +167,38 @@ pub fn ms(t: i64) -> i64 {
 /// başka cihazlardan alınan kopyalar (içinde `.qs-device` olan klasörler) her zaman atlanır.
 pub fn local(sc: &Scope) -> HashMap<String, Item> {
     let mut out = HashMap::new();
-    walk(&sc.root, "", 0, sc, &mut out);
+    walk(&sc.root, "", 0, sc, &mut out, &mut true);
     out
 }
 
-fn walk(d: &Path, prefix: &str, depth: usize, sc: &Scope, out: &mut HashMap<String, Item>) {
+/// Y3: `local` ile aynı, ama taramada bir klasör OKUNAMADIYSA (izin, depolama hazır değil, G/Ç hatası) `None` döner.
+/// Eksik bir yerel ağaç `plan_prune`'a verilirse karşıdaki kopyaların bir kısmı/tamamı silinirdi. Klasörün hiç var olmaması
+/// (NotFound) hata değil, boş ağaçtır (ilk eşitleme / klasör henüz yok).
+pub fn local_checked(sc: &Scope) -> Option<HashMap<String, Item>> {
+    let mut out = HashMap::new();
+    let mut ok = true;
+    walk(&sc.root, "", 0, sc, &mut out, &mut ok);
+    ok.then_some(out)
+}
+
+fn walk(d: &Path, prefix: &str, depth: usize, sc: &Scope, out: &mut HashMap<String, Item>, ok: &mut bool) {
     if depth > MAX_DEPTH {
         return;
     }
-    let Ok(rd) = fs::read_dir(d) else { return };
-    for e in rd.flatten() {
+    let rd = match fs::read_dir(d) {
+        Ok(r) => r,
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound {
+                *ok = false;
+            }
+            return;
+        }
+    };
+    for e in rd {
+        let Ok(e) = e else {
+            *ok = false; // dizin okuması ortasında hata: liste eksik olabilir
+            continue;
+        };
         let Some(raw) = e.file_name().to_str().map(|s| s.to_string()) else { continue };
         let name = nfc(&raw);
         let Ok(ft) = e.file_type() else { continue };
@@ -169,7 +211,7 @@ fn walk(d: &Path, prefix: &str, depth: usize, sc: &Scope, out: &mut HashMap<Stri
                 continue;
             }
             out.insert(rel.clone(), Item { rel: rel.clone(), dir: true, size: 0, mtime: 0 });
-            walk(&e.path(), &format!("{rel}/"), depth + 1, sc, out);
+            walk(&e.path(), &format!("{rel}/"), depth + 1, sc, out, ok);
         } else if is_sync_name(&name, sc.dl) {
             let (size, mtime) = fs::metadata(e.path()).map(|m| (m.len() as i64, mtime_ms(&m))).unwrap_or((0, 0));
             out.insert(rel.clone(), Item { rel, dir: false, size, mtime });
@@ -213,6 +255,11 @@ fn status_err(rel: &str, what: &str) -> ShareError {
     ShareError(format!("{rel}: {what}"))
 }
 
+/// Karşıdan kabul edilen en büyük manifesto (bayt); aşarsa eşitleme hata ile durur.
+const MAX_MANIFEST: usize = 8 << 20;
+/// `pull`: gövde, manifestodaki boyutu en çok bu kadar (bayt) aşabilir (iki istek arasında büyüyen dosya payı).
+const PULL_SLACK: u64 = 1 << 20;
+
 /// `hdr`: isteğe eklenen başlıklar (`Scope::hdr`); `X-Sub` varsa karşıdaki o cihaz klasörünün manifestosu gelir.
 pub fn fetch_manifest(p: &Peer, dl: bool, hdr: &str) -> Result<Manifest> {
     let mut c = Conn::connect(&p.addr)?;
@@ -239,7 +286,20 @@ pub fn fetch_manifest(p: &Peer, dl: bool, hdr: &str) -> Result<Manifest> {
     }
     // Download eşitlemesi yalnızca eski (dosya başına) protokolle yürür
     let proto = if dl { 1 } else { h.header("x-plan-proto").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1) };
-    let len = h.header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(8 << 20);
+    // Y2: Content-Length ZORUNLU ve sınırlı. Eksik/ayrıştırılamayan (ör. chunked) -> eskiden BOŞ manifesto "başarılı" sayılıp
+    // karşı taraftaki her şey silinmiş görünüyordu; > 8 MiB -> eskiden sessizce kesiliyordu. İkisi de artık hata.
+    let Some(len) = h.header("content-length").and_then(|v| v.parse::<usize>().ok()) else {
+        return err(
+            "karşı cihaz manifesto uzunluğunu bildirmedi (Content-Length yok); eşitleme durduruldu",
+            "the other device did not send a manifest length (no Content-Length); sync stopped",
+        );
+    };
+    if len > MAX_MANIFEST {
+        return err(
+            "karşı cihazın manifestosu çok büyük (8 MiB sınırı aşıldı); eşitleme durduruldu",
+            "the other device's manifest is too large (over the 8 MiB limit); sync stopped",
+        );
+    }
     let mut data = Vec::with_capacity(len);
     c.read_body(len, &mut |b| {
         data.extend_from_slice(b);
@@ -287,7 +347,18 @@ fn pull(p: &Peer, it: &Item, sc: &Scope, raw: &HashMap<String, String>, hdr: &st
     if h.status() != 200 {
         return Err(status_err(&it.rel, &h.status().to_string()));
     }
-    let len = h.header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    // Y6: Content-Length ZORUNLU ve manifestoda bildirilen boyutla uyumlu olmalı (eskiden eksikse len=0 -> boş dosya yazılıp
+    // başarı sayılıyor, fazlaysa peer ne derse o kadar yazıyordu). Dosya iki istek arasında biraz büyüyebilir -> PULL_SLACK payı.
+    let Some(len) = h.header("content-length").and_then(|v| v.parse::<usize>().ok()) else {
+        return Err(status_err(&it.rel, &l("Content-Length yok", "no Content-Length")));
+    };
+    if (len as u64) > (it.size.max(0) as u64).saturating_add(PULL_SLACK) {
+        return Err(status_err(&it.rel, &l("beklenmeyen dosya boyutu", "unexpected file size")));
+    }
+    // B1: Link'te (dl değil) tek not dosyası üst sınırı: peer büyük boyut bildirse bile kabul edilmez
+    if !sc.dl && (len as u64) > MAX_NOTE_BYTES {
+        return Err(status_err(&it.rel, &l("çok büyük (2 MiB sınırı)", "too large (2 MiB limit)")));
+    }
     let fname = dest.file_name().and_then(|n| n.to_str()).unwrap_or("f");
     let tmp = parent.join(format!("{fname}.{}.part", rand8()));
     let mut f = OpenOptions::new()
@@ -625,18 +696,29 @@ pub fn run(me: &str, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
             let hdr_sub = sc.hdr(Some(&me_dir)); // karşıdaki bizim klasörümüz
             // İki yerel tarama ile iki manifesto indirme aynı anda
             let (loc, have_loc, m_sub, m_own) = std::thread::scope(|s| {
-                let h1 = s.spawn(|| local(sc));
+                let h1 = s.spawn(|| local_checked(sc));
                 let h2 = s.spawn(|| local(&theirs));
                 let h3 = s.spawn(|| fetch_manifest(p, sc.dl, &hdr_sub));
                 let own = fetch_manifest(p, sc.dl, &hdr_own);
                 let sub = h3.join().unwrap_or_else(|_| Err(ShareError("panic".to_string())));
-                (h1.join().unwrap_or_default(), h2.join().unwrap_or_default(), sub, own)
+                (h1.join().ok().flatten(), h2.join().unwrap_or_default(), sub, own)
             });
+            // Y3: yerel ağaç eksik/okunamadıysa HİÇBİR ŞEY yapma (aksi halde plan_prune karşıdaki kopyaları siler)
+            let Some(loc) = loc else {
+                return err(
+                    "yerel klasör okunamadı; eşitleme durduruldu (karşıdaki kopyalar silinmesin diye)",
+                    "could not read the local folder; sync stopped (so copies on the other device are not deleted)",
+                );
+            };
             let (m_own, m_sub) = (m_own?, m_sub?);
-            let (mk_remote, push) = plan_copy(&loc, &m_sub.items);
+            let (mk_remote, mut push) = plan_copy(&loc, &m_sub.items);
+            // Y11: Link'te karşı taraf 2 MiB'tan büyük dosyayı zaten reddeder (B1); eski yolda boşuna gönderilip "connection reset"
+            // hatası veriyordu, paket yolunda sessizce atlanıyordu. İki yol aynı olsun: gönderim listesinden çıkar.
+            push.retain(|it| sc.dl || (it.size.max(0) as u64) <= MAX_NOTE_BYTES);
             let (mk_local, pull) = plan_copy(&m_own.items, &have_loc);
             let rm_remote = plan_prune(&loc, &m_sub.items);
-            let rm_local: Vec<String> = Vec::new(); // karşı cihazın silmeleri bizi etkilemez
+            // Y1 (KULLANICI KARARI: hayır): karşı cihazın silmeleri bizi etkilemez; bizdeki onun adlı klasör kopyası yedek gibi kalır.
+            let rm_local: Vec<String> = Vec::new();
             let plan = Plan { rm_remote, rm_local, push, pull, mk_remote, mk_local: mk_local.into_iter().map(|i| i.rel).collect() };
             let (s, g, rm) = execute(p, m_own.proto, sc, &theirs, &m_own.raw, &hdr_own, &hdr_sub, &plan, &mut errs);
             res.sent += s;
@@ -651,4 +733,68 @@ pub fn run(me: &str, scope: Option<&Scope>, targets: &[Peer]) -> Outcome {
         }
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("plan_sync_unit_{}_{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Y3: okunamayan kök (burada: klasör yerine dosya) `None`; hiç var olmayan kök boş ağaç; normal klasör dolu ağaç.
+    #[test]
+    fn local_checked_separates_unreadable_from_missing() {
+        let d = tmp("lc");
+        fs::write(d.join("n1.txt"), "x").unwrap();
+        fs::create_dir_all(d.join("alt")).unwrap();
+        fs::write(d.join("alt/n2.txt"), "y").unwrap();
+        let ok = local_checked(&Scope::link(&d)).expect("okunabilir klasör");
+        assert!(ok.contains_key("n1.txt") && ok.contains_key("alt") && ok.contains_key("alt/n2.txt"));
+        assert_eq!(ok.len(), 3);
+
+        let missing = local_checked(&Scope::link(d.join("yok"))).expect("olmayan klasör = boş ağaç");
+        assert!(missing.is_empty());
+
+        // klasör yerine düz dosya: read_dir NotFound DEĞİL hata verir -> None (plan_prune'a eksik ağaç gitmesin)
+        assert!(local_checked(&Scope::link(d.join("n1.txt"))).is_none());
+        // eski `local` davranışı değişmedi: sessizce boş döner
+        assert!(local(&Scope::link(d.join("n1.txt"))).is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Y4: kullanıcının kendi dolu klasörü cihaz klasörü yapılmaz; boş/işaretli/yalnız gizli içerikli klasör yapılır.
+    #[test]
+    fn ensure_dev_dir_refuses_foreign_nonempty_folder() {
+        let d = tmp("dev");
+        // kullanıcının kendi klasörü (işaretsiz, içinde not var)
+        let own = d.join("Telefonum");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("not.txt"), "benim").unwrap();
+        assert!(ensure_dev_dir(&own).is_err());
+        assert!(!own.join(DEV_MARK).exists(), "işaret yazılmamalı");
+        assert_eq!(fs::read_to_string(own.join("not.txt")).unwrap(), "benim");
+
+        // yeni klasör: oluşturulur + işaretlenir; ikinci çağrı da başarılı (işaretli klasör içeriği olsa bile)
+        let fresh = d.join("Yeni");
+        ensure_dev_dir(&fresh).unwrap();
+        assert!(fresh.join(DEV_MARK).exists());
+        fs::write(fresh.join("a.txt"), "x").unwrap();
+        ensure_dev_dir(&fresh).unwrap();
+
+        // boş klasör ve yalnızca gizli öğe içeren klasör işaretlenebilir
+        let empty = d.join("Bos");
+        fs::create_dir_all(&empty).unwrap();
+        ensure_dev_dir(&empty).unwrap();
+        let hid = d.join("Gizli");
+        fs::create_dir_all(&hid).unwrap();
+        fs::write(hid.join(".DS_Store"), "").unwrap();
+        ensure_dev_dir(&hid).unwrap();
+        assert!(hid.join(DEV_MARK).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
 }

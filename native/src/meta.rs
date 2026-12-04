@@ -16,6 +16,8 @@ pub struct Meta {
 /// Klasör içeriği; her öğe için boyut, tarih ve (klasörse) alt öğe sayısı. Okunamazsa None.
 pub fn list_dir_meta(dir: &str) -> Option<Vec<Meta>> {
     let rd = fs::read_dir(dir).ok()?;
+    // M1: UTF-8 olmayan ad BİLİNÇLİ atlanır: ad JNI üzerinden String olarak gidip gelir, bozulmuş (lossy) bir adla dosya
+    // sonradan açılamaz/yeniden adlandırılamaz; Android'de (Java/ART dosya API'si UTF-8 varsayar) pratikte hiç görülmez.
     let names: Vec<String> = rd
         .flatten()
         .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))

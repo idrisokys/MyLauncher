@@ -12,12 +12,14 @@
 use crate::search::{fold, terms_of};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ORDER: &str = ".order.txt";
 const PINNED: &str = ".pinned.txt";
 /// Sembolik bağ döngülerine karşı derinlik sınırı.
 const MAX_DEPTH: usize = 64;
+/// T1: tek dolaşımda en çok bu kadar öğe (kötü niyetli/bozuk ağaçta bellek ve süre patlamasın).
+const MAX_WALK: usize = 200_000;
 
 struct Node {
     name: String,
@@ -41,7 +43,7 @@ fn ends_ci(s: &str, suf: &str) -> bool {
 
 /// Kotlin `readLines().filter { it.isNotBlank() }` (satırlar kırpılmaz).
 fn read_lines(path: &Path) -> Vec<String> {
-    let Ok(bytes) = fs::read(path) else { return Vec::new() };
+    let Some(bytes) = crate::util::read_capped(path) else { return Vec::new() };
     let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n").replace('\r', "\n");
     text.split('\n').filter(|l| !l.trim().is_empty()).map(str::to_string).collect()
 }
@@ -102,21 +104,41 @@ pub fn walk_for_search(root: &Path, query: &str) -> Vec<Walked> {
     if terms.is_empty() {
         return out;
     }
-    go(root, "", 0, &terms, &mut out);
+    go(root, "", 0, &terms, &mut out, &mut Vec::new());
     out
 }
 
-fn go(dir: &Path, rel: &str, depth: usize, terms: &[String], out: &mut Vec<Walked>) {
-    if depth >= MAX_DEPTH {
+/// `anc`: şu an üzerinde bulunulan klasörlerin GERÇEK (canonical) yolları. T1: bir klasör sembolik bağla kendi üst
+/// klasörlerinden birine çıkıyorsa içine inilmez (eskiden yalnızca MAX_DEPTH vardı: aynı klasörde 2+ döngü bağı -> 2^64 dallanma).
+/// Klasörün kendisi listede yine görünür (Kotlin listelemesiyle aynı); yalnızca içine inilmez.
+fn go(dir: &Path, rel: &str, depth: usize, terms: &[String], out: &mut Vec<Walked>, anc: &mut Vec<PathBuf>) {
+    if depth >= MAX_DEPTH || out.len() >= MAX_WALK {
         return;
     }
+    let canon = dir.canonicalize().ok();
+    if let Some(c) = &canon {
+        if anc.contains(c) {
+            return;
+        }
+        anc.push(c.clone());
+    }
+    walk_children(dir, rel, depth, terms, out, anc);
+    if canon.is_some() {
+        anc.pop();
+    }
+}
+
+fn walk_children(dir: &Path, rel: &str, depth: usize, terms: &[String], out: &mut Vec<Walked>, anc: &mut Vec<PathBuf>) {
     for n in list(dir) {
+        if out.len() >= MAX_WALK {
+            return;
+        }
         let r = if rel.is_empty() { n.name.clone() } else { format!("{}/{}", rel, n.name) };
         if n.is_dir {
             let folded = fold(&n.name);
             let name_hit = terms.iter().all(|t| folded.contains(t.as_str()));
             out.push(Walked { rel: r.clone(), is_dir: true, pinned: n.pinned, name_hit });
-            go(&dir.join(&n.name), &r, depth + 1, terms, out);
+            go(&dir.join(&n.name), &r, depth + 1, terms, out, anc);
         } else {
             out.push(Walked { rel: r, is_dir: false, pinned: n.pinned, name_hit: false });
         }
@@ -187,6 +209,29 @@ mod tests {
         assert!(w[0].is_dir && w[0].name_hit);
         assert!(!w[1].is_dir && !w[1].name_hit);
         assert!(walk_for_search(&d, "   ").is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// T1: aynı klasörde birden çok döngü bağı olsa bile dolaşım biter; döngü klasörü listede görünür ama içine inilmez.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_cycles_terminate_and_are_not_descended() {
+        use std::os::unix::fs::symlink;
+        let d = tmp("cycle");
+        fs::create_dir_all(d.join("a")).unwrap();
+        fs::create_dir_all(d.join("b")).unwrap();
+        fs::write(d.join("a/not.txt"), "x").unwrap();
+        for k in ["a", "b"] {
+            symlink(&d, d.join(k).join("up1")).unwrap();
+            symlink(&d, d.join(k).join("up2")).unwrap();
+            symlink(d.join(k), d.join(k).join("self")).unwrap();
+        }
+        let w = walk_for_search(&d, "x");
+        let r = rels(&w);
+        assert!(r.contains(&"a") && r.contains(&"a/not.txt") && r.contains(&"b"));
+        assert!(r.contains(&"a/up1") && r.contains(&"b/self")); // döngü klasörleri görünür
+        assert!(!r.iter().any(|p| p.starts_with("a/up1/") || p.starts_with("a/self/") || p.starts_with("b/up2/")));
+        assert!(w.len() < 50, "{}", w.len());
         let _ = fs::remove_dir_all(&d);
     }
 }

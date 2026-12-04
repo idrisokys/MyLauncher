@@ -10,6 +10,19 @@ struct Pix {
     rgba: Vec<u8>,
 }
 
+/// I1: JPEG için en çok bu kadar piksel (başlıkta beyan edilen w*h). Özel hazırlanmış/çok büyük (örn. 65535x65535) bir JPEG
+/// çok GB ayırtıp Rust'ta ayırma hatası = ABORT yapar (`guard` yakalayamaz -> uygulama çöker). Aşılırsa `None` döner
+/// ve Kotlin `BitmapFactory + inSampleSize` yolu devralır (güvenli, yalnızca biraz yavaş).
+const MAX_JPEG_PIXELS: u64 = 100_000_000;
+/// I2: PNG/WebP/BMP/GIF örneklemeden TAM çözüldüğü için daha düşük sınır (64 MP RGBA ~ 256 MB).
+const MAX_GENERIC_PIXELS: u64 = 64_000_000;
+
+/// Beyan edilen boyut bu biçim için fazla büyükse true (u64: u32*u32 taşmaz).
+fn too_many_pixels(jpeg: bool, w: u32, h: u32) -> bool {
+    let limit = if jpeg { MAX_JPEG_PIXELS } else { MAX_GENERIC_PIXELS };
+    (w as u64) * (h as u64) > limit
+}
+
 /// EXIF yönü (1..8); okunamazsa 1.
 fn orientation(path: &str) -> u32 {
     let f = match File::open(path) {
@@ -48,6 +61,10 @@ fn decode_jpeg(path: &str, tw: u32, th: u32) -> Option<Pix> {
     let mut d = jpeg_decoder::Decoder::new(BufReader::with_capacity(128 * 1024, f));
     d.read_info().ok()?;
     let orig = d.info()?;
+    // I1: image'ın boyut okuyucusu ile jpeg-decoder'ın başlık ayrıştırması farklı sonuç verebilir; burada da denetle
+    if too_many_pixels(true, orig.width as u32, orig.height as u32) {
+        return None;
+    }
     if tw < orig.width as u32 || th < orig.height as u32 {
         // DCT ölçekleme (1/2, 1/4, 1/8): tam çözmekten çok daha hızlı.
         d.scale(tw.min(65535) as u16, th.min(65535) as u16).ok()?;
@@ -181,6 +198,10 @@ pub fn decode_for_android(path: &str, max_dim: u32, fit: bool) -> Option<Vec<u8>
     if w == 0 || h == 0 {
         return None;
     }
+    // I1 + I2: çözmeden ÖNCE boyut sınırı (ayırma ABORT'u / düşük bellekli cihazda LMK öldürmesi); Kotlin yedeği devralır
+    if too_many_pixels(fmt == ImageFormat::Jpeg, w, h) {
+        return None;
+    }
     let s = sample_factor(w, h, max_dim, fit);
     let (tw, th) = ((w + s - 1) / s, (h + s - 1) / s);
 
@@ -203,4 +224,36 @@ pub fn decode_for_android(path: &str, max_dim: u32, fit: bool) -> Option<Vec<u8>
     out.extend_from_slice(&(pix.h as i32).to_le_bytes());
     out.extend_from_slice(&pix.rgba);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixel_limits() {
+        // JPEG: 100 MP'ye kadar serbest (10000x10000 = tam sınır), üstü reddedilir
+        assert!(!too_many_pixels(true, 10_000, 10_000));
+        assert!(too_many_pixels(true, 10_000, 10_001));
+        assert!(too_many_pixels(true, 65_535, 65_535));
+        // PNG/WebP/BMP/GIF: 64 MP
+        assert!(!too_many_pixels(false, 8_000, 8_000));
+        assert!(too_many_pixels(false, 8_000, 8_001));
+        // u32 taşması yok: u32::MAX x u32::MAX
+        assert!(too_many_pixels(false, u32::MAX, u32::MAX));
+        assert!(too_many_pixels(true, u32::MAX, 2));
+    }
+
+    #[test]
+    fn typical_photos_still_use_rust_path() {
+        // 12 MP, 50 MP (JPEG) ve 4K PNG ekran görüntüsü sınırın altında kalmalı
+        assert!(!too_many_pixels(true, 4_000, 3_000));
+        assert!(!too_many_pixels(true, 8_160, 6_120));
+        assert!(!too_many_pixels(false, 3_840, 2_160));
+    }
+
+    #[test]
+    fn missing_file_is_none() {
+        assert!(decode_for_android("/nonexistent/x.jpg", 360, false).is_none());
+    }
 }

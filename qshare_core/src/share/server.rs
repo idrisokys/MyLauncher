@@ -237,6 +237,10 @@ fn handle(mut st: TcpStream, cfg: &Config, sink: &Sink) {
         let Some(sb) = sub.as_deref() else { return reply(&mut st, "400 Bad Request") };
         let Some(sc) = scope_for(cfg, dl, Some(sb), true) else { return reply(&mut st, "400 Bad Request") };
         let Some(dst) = sc.resolve(&name, false) else { return reply(&mut st, "400 Bad Request") };
+        // B1: Link'e eşitlemeyle yazılan not dosyası boyut sınırı (len >= 0 yukarıda doğrulandı); gövde okunmadan reddedilir
+        if !dl && (len as u64) > MAX_NOTE_BYTES {
+            return reply(&mut st, "413 Payload Too Large");
+        }
         let dir = dst.parent().unwrap_or(sc.root.as_path()).to_path_buf();
         let pn = dst.file_name().and_then(|n| n.to_str()).unwrap_or("f").to_string();
         let _ = fs::create_dir_all(&dir);

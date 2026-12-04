@@ -730,7 +730,7 @@ class MainActivity : Activity() {
         when {
             rel == null -> toast("Yalnızca dahili depolamadaki klasörler seçilebilir")
             rel.isEmpty() -> toast("Bir klasör seçin")
-            else -> { Store.setCustomRel(rel); Store.root(this); toast("Link klasörü: /$rel") }
+            else -> { Store.setCustomRel(rel); Store.root(this); ReceiverService.restartIfOn(this); toast("Link klasörü: /$rel") }
         }
     }
 
@@ -834,6 +834,7 @@ class MainActivity : Activity() {
                 }
             }
             if (o.has("linkDir")) Store.setCustomRel(o.optString("linkDir", ""))
+            ReceiverService.restartIfOn(this)
             // Dosyalarım ana ekranındaki iğneli öğeler (eski yedeklerde yoksa mevcut iğneler korunur)
             if (o.has("filesPins")) {
                 val fp = o.getJSONArray("filesPins")

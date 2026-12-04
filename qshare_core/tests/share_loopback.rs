@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// Link kapsamı, Plan (macOS) davranışı: gizli klasörler atlanır.
 fn sc(p: &Path) -> sync::Scope {
@@ -101,6 +101,11 @@ fn rejects_bad_requests_and_traversal() {
     assert!(raw(&addr, b"POST /u HTTP/1.1\r\nX-Sync: 1\r\nX-Name: ..%2Fx.txt\r\nContent-Length: 1\r\n\r\n").starts_with("HTTP/1.1 400"));
     assert!(raw(&addr, b"GET /f HTTP/1.1\r\nX-Name: %2E%2E%2Fsecret.txt\r\n\r\n").starts_with("HTTP/1.1 404"));
 
+    // B1: Link'e eşitlemeyle 2 MiB'tan büyük not yazılamaz (gövde okunmadan 413)
+    let big = raw(&addr, b"POST /u HTTP/1.1\r\nX-Sync: 1\r\nX-Sub: Cihaz\r\nX-Name: buyuk.txt\r\nContent-Length: 3145728\r\n\r\n");
+    assert!(big.starts_with("HTTP/1.1 413"), "{big}");
+    assert!(!link.join("Cihaz/buyuk.txt").exists());
+
     // Yol parçaları atılır: dosya yalnızca alma klasörüne "x" olarak yazılır
     let r = raw(&addr, b"POST /u HTTP/1.1\r\nX-Name: ..%2F..%2Fx\r\nContent-Length: 2\r\n\r\nhi");
     assert!(r.starts_with("HTTP/1.1 200"), "{r}");
@@ -165,6 +170,7 @@ fn sync_without_root_or_targets_reports_error() {
 }
 
 /// 300 küçük dosya + 12 MB'lık bir dosya; toplu (proto 2) ve eski (dosya başına) yolun ikisi de aynı sonucu vermeli.
+/// B1/Y11: Link'te 2 MiB üstü dosya gönderilmez (iki yolda da sessizce atlanır, hata üretmez); küçük dosyalar eksiksiz gider.
 fn bulk_roundtrip(legacy_only: bool) {
     let base = tmp(if legacy_only { "bulk_legacy" } else { "bulk_v2" });
     let (a, b) = (base.join("A"), base.join("B"));
@@ -180,12 +186,12 @@ fn bulk_roundtrip(legacy_only: bool) {
     let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
     let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
     assert!(r.errors.is_empty(), "{r:?}");
-    assert_eq!(r.sent, 301, "{r:?}");
+    assert_eq!(r.sent, 300, "{r:?}");
     assert_eq!(r.got, 1, "{r:?}");
     for i in 0..300 {
         assert_eq!(fs::read_to_string(b.join(format!("A/k{}/not{i}.txt", i % 7))).unwrap(), format!("içerik {i}"));
     }
-    assert_eq!(fs::metadata(b.join("A/buyuk.txt")).unwrap().len(), 12_000_000);
+    assert!(!b.join("A/buyuk.txt").exists(), "2 MiB üstü Link dosyası gönderilmemeli (B1)");
     assert_eq!(fs::read_to_string(a.join("B/karsi/b.url")).unwrap(), "b");
 
     // İkinci eşitleme: değişiklik yok → hiçbir şey gitmez/gelmez (mtime korunduğu için)
@@ -373,4 +379,70 @@ fn download_request_is_refused_when_server_has_no_download_root() {
     assert!(!r.errors.is_empty(), "{r:?}");
     assert!(!b.join("foto.jpg").exists() && !b.join("A/foto.jpg").exists());
     assert!(!a.join("not.txt").exists() && !a.join("B/not.txt").exists());
+}
+
+/// Y2: karşı cihaz /m yanıtında Content-Length vermezse (ör. chunked) eskiden BOŞ manifesto "başarılı" sayılırdı;
+/// artık eşitleme hata ile durmalı ve hiçbir şey gönderilmemeli/silinmemeli.
+#[test]
+fn manifest_without_content_length_is_an_error_and_changes_nothing() {
+    use std::net::TcpListener;
+    let base = tmp("nolen");
+    let a = base.join("A");
+    fs::create_dir_all(&a).unwrap();
+    write(&a, "n1.txt", "bir");
+
+    let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = ln.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for st in ln.incoming() {
+            let Ok(mut st) = st else { break };
+            let mut buf = Vec::new();
+            let mut tmpb = [0u8; 512];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match st.read(&mut tmpb) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&tmpb[..n]),
+                }
+            }
+            // Content-Length YOK, gövde yok
+            let _ = st.write_all(b"HTTP/1.1 200 OK\r\nX-Sub: 1\r\nX-Plan-Proto: 1\r\nConnection: close\r\n\r\n");
+        }
+    });
+
+    let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", addr.port()) };
+    let r = sync::run("A", Some(&sc(&a)), &[peer]);
+    assert!(!r.errors.is_empty(), "hata beklenirdi: {r:?}");
+    assert_eq!((r.peers, r.sent, r.got, r.removed), (0, 0, 0, 0), "{r:?}");
+    assert_eq!(fs::read_to_string(a.join("n1.txt")).unwrap(), "bir");
+    assert!(!a.join("B").exists(), "karşı cihaz klasörü oluşmamalı");
+}
+
+/// Y3: yerel kök okunamıyorsa (burada: klasör yerine düz dosya) eşitleme hata ile durmalı; eskiden yerel ağaç BOŞ sayılıp
+/// karşıdaki bizim adımızı taşıyan kopyanın TAMAMI silinirdi. Sonra sağlam kökle eşitleme normal sürmeli.
+#[test]
+fn unreadable_local_root_never_prunes_remote_copy() {
+    let base = tmp("y3");
+    let (a, b) = (base.join("A"), base.join("B"));
+    fs::create_dir_all(&a).unwrap();
+    fs::create_dir_all(&b).unwrap();
+    write(&a, "alt/n1.txt", "bir");
+    write(&b, "b.txt", "iki");
+
+    let (srv, _ev) = start(&base.join("recvB"), Some(b.clone()));
+    let peer = sync::Peer { name: "B".into(), addr: format!("127.0.0.1:{}", srv.port()) };
+
+    let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
+    assert!(r.error.is_none() && r.errors.is_empty(), "{r:?}");
+    assert_eq!(fs::read_to_string(b.join("A/alt/n1.txt")).unwrap(), "bir");
+
+    let fake_root = base.join("kok.txt");
+    fs::write(&fake_root, "dosya, klasör değil").unwrap();
+    let r = sync::run("A", Some(&sc(&fake_root)), &[peer.clone()]);
+    assert!(!r.errors.is_empty(), "hata beklenirdi: {r:?}");
+    assert_eq!((r.peers, r.sent, r.got, r.removed), (0, 0, 0, 0), "{r:?}");
+    assert_eq!(fs::read_to_string(b.join("A/alt/n1.txt")).unwrap(), "bir", "karşıdaki kopya silinmemeli");
+
+    let r = sync::run("A", Some(&sc(&a)), &[peer.clone()]);
+    assert!(r.errors.is_empty(), "{r:?}");
+    assert_eq!(fs::read_to_string(b.join("A/alt/n1.txt")).unwrap(), "bir");
 }

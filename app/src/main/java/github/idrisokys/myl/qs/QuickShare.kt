@@ -202,7 +202,7 @@ class Discovery(c: Context) {
                 for (h in hits) {
                     if (h.id.isEmpty() || h.id == Identity.id || h.port <= 0) continue
                     val a = try { InetAddress.getByName(h.ip) } catch (e: Exception) { null } ?: continue
-                    Peers.put(h.instance, Peer(h.id, h.name.ifEmpty { "?" }, a, h.port, h.instance))
+                    Peers.put(h.instance, Peer(h.id, github.idrisokys.myl.common.cleanLabel(h.name), a, h.port, h.instance))
                 }
             } catch (t: Throwable) {
             } finally {
@@ -231,7 +231,7 @@ class Discovery(c: Context) {
                 val n = i.attributes["n"]?.toString(Charsets.UTF_8)
                 val addr = pickAddress(i)
                 if (f != null && f != Identity.id && addr != null)
-                    { Peers.put(i.serviceName, Peer(f, n ?: "?", addr, i.port, i.serviceName)) }
+                    { Peers.put(i.serviceName, Peer(f, github.idrisokys.myl.common.cleanLabel(n ?: "?"), addr, i.port, i.serviceName)) }
                 synchronized(this@Discovery) { tries.remove(s.serviceName) }
                 done()
             }
@@ -272,7 +272,8 @@ class Receiver(private val ctx: Context) {
         if (!Native.ok) return false
         Native.setLang()
         val direct = SaveDir.direct(ctx)
-        val srv = Native.serverStart(SaveDir.dir(), if (direct) github.idrisokys.myl.Store.dataDir() else null, if (direct) SaveDir.dir() else null)
+        // Eşitleme YALNIZCA Link klasöründe (Download eşitlemesi kaldırıldı): dl_root her zaman null -> X-Root: dl istekleri reddedilir
+        val srv = Native.serverStart(SaveDir.dir(), if (direct) github.idrisokys.myl.Store.dataDir() else null, null)
             ?: return false
         rs = srv
         thread(isDaemon = true, name = "qs-events") { pump(srv) }
@@ -399,6 +400,8 @@ class Receiver(private val ctx: Context) {
                     reply(s, "200 OK"); return
                 }
 
+                // Yedek sunucu yalnızca POST /u (düz dosya alma) bilir; /r, /b, /g vb. dosya gibi yazılmasın
+                if (method != "POST" || target != "/u") { reply(s, "501 Not Implemented"); return }
                 if (len < 0) { reply(s, "400 Bad Request"); return }
                 // Rust'taki clean_name ile aynı: en çok 120 karakter (çift birimli karakter ortadan bölünmez) ve 200 bayt
                 val clean = github.idrisokys.myl.common.cleanFileName(name)
@@ -695,8 +698,8 @@ object Sender {
             val out = s.outputStream
             out.write(
                 ("POST /u HTTP/1.1\r\nX-Name: ${URLEncoder.encode(name, "UTF-8")}\r\n" +
-                    // Link hedefi: Notlarım eşitleme biçimi (X-Sync) ile <ana dizin>/Link içine yazılır
-                    (if (link) "X-Sync: 1\r\n" + (if (mtime > 0) "X-Mtime: $mtime\r\n" else "") else "") +
+                    // Link hedefi: Notlarım eşitleme biçimi (X-Sync + X-Sub=bu cihazın adı) ile <ana dizin>/Link/<cihaz adı> içine yazılır
+                    (if (link) "X-Sync: 1\r\nX-Sub: ${URLEncoder.encode(Identity.name, "UTF-8")}\r\n" + (if (mtime > 0) "X-Mtime: $mtime\r\n" else "") else "") +
                     "Content-Length: $len\r\nConnection: close\r\n\r\n").toByteArray()
             )
             val b = ByteArray(BUF)

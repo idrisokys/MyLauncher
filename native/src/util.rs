@@ -3,9 +3,24 @@
 use jni::objects::{JObject, JObjectArray, JString};
 use jni::sys::jobjectArray;
 use jni::JNIEnv;
+use std::fs::File;
+use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+/// SR1/T2: metin/not dosyalarından en çok bu kadar bayt okunur (aşırı büyük dosya bellek yetersizliğinde ABORT'a yol açmasın).
+/// Yazma tarafındaki `qshare_core::share::proto::MAX_NOTE_BYTES` ile aynı tutulmalı.
+pub const MAX_TEXT_READ: u64 = 2 << 20;
+
+/// Dosyanın ilk [`MAX_TEXT_READ`] baytını okur (fazlası kesilir; UTF-8 sınırında kesilirse `from_utf8_lossy` toparlar).
+pub fn read_capped(path: impl AsRef<Path>) -> Option<Vec<u8>> {
+    let f = File::open(path).ok()?;
+    let mut v = Vec::new();
+    f.take(MAX_TEXT_READ).read_to_end(&mut v).ok()?;
+    Some(v)
+}
 
 /// Panik JVM'e sızmasın: yakalanır ve `default` döner.
 pub fn guard<T>(default: T, f: impl FnOnce() -> T) -> T {
@@ -48,10 +63,17 @@ pub fn to_jstr_array(env: &mut JNIEnv, items: &[String]) -> jobjectArray {
         Err(_) => return std::ptr::null_mut(),
     };
     for (i, s) in items.iter().enumerate() {
-        if let Ok(js) = env.new_string(s) {
-            let _ = env.set_object_array_element(&arr, i as i32, &js);
-            let _ = env.delete_local_ref(js);
+        // U1: eleman oluşturulamazsa (bellek yetersiz) dizi null elemanla DÖNMEZ; bekleyen JNI istisnası temizlenip null döner
+        // (Kotlin tarafı tüm çağrılarda null dönüşü zaten ele alıyor: `?: return null`).
+        let Ok(js) = env.new_string(s) else {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        };
+        if env.set_object_array_element(&arr, i as i32, &js).is_err() {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
         }
+        let _ = env.delete_local_ref(js);
     }
     arr.into_raw()
 }

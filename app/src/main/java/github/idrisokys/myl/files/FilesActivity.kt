@@ -219,7 +219,7 @@ open class FilesActivity : Activity() {
         val l = pinList().toMutableList(); var n = 0
         x.forEach { f -> if (l.none { it.path == f.path }) { l.add(f); n++ } }
         savePins(l); sel.clear(); editMode = false
-        Notice.show(this, if (n > 0) "$n öğe Dosyalarım ana ekranına iğnelendi" else "Zaten ana ekranda iğneli", false)
+        Notice.show(this, if (n > 0) "$n öğe Dosyalarım ana ekranına iğnelendi" else "Zaten ana ekranda iğneli", false, error = n <= 0)
         refresh()
     }
 
@@ -490,8 +490,13 @@ open class FilesActivity : Activity() {
         Notice.show(this, "Çıkarılıyor…", false)
         Thread {
             var ok = true
+            var noSpace = false
             try {
                 dest.mkdirs()
+                // A1: zip bombası -> açmadan ÖNCE beyan edilen toplam boyutu boş alanla karşılaştır (merkezi dizin okunur, açma yok).
+                // Boyut okunamazsa (bozuk/Zip64 vb.) denetim atlanır; Rust tarafı mutlak üst sınırı ve giriş başına beyan sınırını zaten uygular.
+                val need = try { java.util.zip.ZipFile(z).use { zf -> zf.entries().asSequence().sumOf { maxOf(it.size, 0L) } } } catch (e: Exception) { 0L }
+                if (need > 0 && need + (64L shl 20) > dest.usableSpace) { noSpace = true; throw IOException("space") }
                 val n = Native.unzip(z, dest)   // Rust (paralel, zip-slip korumalı); null = kütüphane yok → eski yol
                 if (n != null) { if (n < 0) throw IOException("unzip") }
                 else {
@@ -508,7 +513,7 @@ open class FilesActivity : Activity() {
                 }
             } catch (e: Exception) { ok = false; dest.deleteRecursively() }
             runOnUiThread {
-                Notice.show(this, if (ok) "Çıkarıldı: ${dest.name}" else "Zip açılamadı", true, error = !ok)
+                Notice.show(this, if (ok) "Çıkarıldı: ${dest.name}" else if (noSpace) "Yeterli boş alan yok" else "Zip açılamadı", true, error = !ok)
                 if (list != null) list = list!! + (if (ok) listOf(dest) else emptyList())
                 refresh()
             }

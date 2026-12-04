@@ -38,6 +38,10 @@ pub fn send_items<W: Write>(w: &mut W, root: &Path, items: &[Item]) -> Result<u3
         let Ok(mut f) = File::open(&path) else { continue };
         let Ok(md) = f.metadata() else { continue };
         let size = md.len();
+        // B1: alıcı bu boyuttan büyük notu zaten kabul etmez; boşuna akıtma (atlanır, sonraki sync'te de atlanır)
+        if size > MAX_NOTE_BYTES {
+            continue;
+        }
         write_head(w, &it.rel, mtime_ms(&md), size)?;
         let mut left = size;
         while left > 0 {
@@ -68,6 +72,7 @@ pub struct Stats {
 pub fn receive<R: Read>(r: &mut R, root: &Path) -> Result<Stats> {
     let mut st = Stats::default();
     let mut buf = vec![0u8; BUF];
+    let (mut total, mut recs) = (0u64, 0u32);
     loop {
         let mut b4 = [0u8; 4];
         r.read_exact(&mut b4)?;
@@ -87,6 +92,11 @@ pub fn receive<R: Read>(r: &mut R, root: &Path) -> Result<Stats> {
         r.read_exact(&mut b8)?;
         let size = u64::from_le_bytes(b8);
 
+        // B1: kayıt sayısı ve toplam bayt sınırı (aşılırsa akış reddedilir; kimliksiz peer diski dolduramaz)
+        recs += 1;
+        if recs > MAX_STREAM_RECORDS {
+            return err("akışta çok fazla kayıt", "too many records in stream");
+        }
         if size == DIR_MARK {
             match resolve(&rel, root, true) {
                 Some(d) if fs::create_dir_all(&d).is_ok() => st.dirs += 1,
@@ -95,7 +105,12 @@ pub fn receive<R: Read>(r: &mut R, root: &Path) -> Result<Stats> {
             continue;
         }
 
-        let dest = resolve(&rel, root, false);
+        if size > MAX_STREAM_BYTES || total.saturating_add(size) > MAX_STREAM_BYTES {
+            return err("akış çok büyük", "stream too large");
+        }
+        total += size;
+        // B1: tek not dosyası sınırı: büyükse yazılmaz (gövde okunup atılır, akış hizası bozulmaz, `failed` artar)
+        let dest = if size > MAX_NOTE_BYTES { None } else { resolve(&rel, root, false) };
         let mut out: Option<(File, PathBuf)> = None;
         if let Some(d) = &dest {
             if let Some(par) = d.parent() {
@@ -181,6 +196,44 @@ mod tests {
         // kesik akış hata verir ve .part bırakmaz
         let cut = &wire[..wire.len() - 6];
         assert!(receive(&mut &cut[..], &base.join("c")).is_err());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn oversized_note_is_skipped_and_stream_stays_aligned() {
+        let base = std::env::temp_dir().join(format!("plan_bundle3_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let big = MAX_NOTE_BYTES + 1;
+        let mut wire = Vec::new();
+        write_head(&mut wire, "buyuk.txt", 0, big).unwrap();
+        wire.extend(std::iter::repeat(b'x').take(big as usize));
+        write_head(&mut wire, "iyi.txt", 0, 2).unwrap();
+        wire.extend_from_slice(b"hi");
+        wire.extend_from_slice(&0u32.to_le_bytes());
+        let st = receive(&mut &wire[..], &base).unwrap();
+        assert_eq!((st.files, st.failed), (1, 1));
+        assert!(!base.join("buyuk.txt").exists());
+        assert_eq!(fs::read_to_string(base.join("iyi.txt")).unwrap(), "hi");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn stream_limits_are_enforced() {
+        let base = std::env::temp_dir().join(format!("plan_bundle4_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        // tek kayıt toplam sınırı aşıyor -> gövde beklenmeden reddedilir (akış bu kadar uzun değil)
+        let mut wire = Vec::new();
+        write_head(&mut wire, "a.txt", 0, MAX_STREAM_BYTES + 1).unwrap();
+        assert!(receive(&mut &wire[..], &base).is_err());
+        // çok fazla kayıt
+        let mut wire = Vec::new();
+        for i in 0..=MAX_STREAM_RECORDS {
+            write_head(&mut wire, &format!("k{i}"), 0, DIR_MARK).unwrap();
+        }
+        wire.extend_from_slice(&0u32.to_le_bytes());
+        assert!(receive(&mut &wire[..], &base).is_err());
         let _ = fs::remove_dir_all(base);
     }
 

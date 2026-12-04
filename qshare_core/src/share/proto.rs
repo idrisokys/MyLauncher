@@ -12,6 +12,12 @@ pub const MAX_HEADER: usize = 16 * 1024;
 /// Dosya sistemlerinin zaman çözünürlüğü farkı için tolerans (ms).
 pub const TOL_MS: i64 = 2000;
 pub const MAX_DEPTH: usize = 24;
+/// B1: Link (Notlarım) kapsamında tek bir not dosyasının (.url/.txt) kabul edilen en büyük boyutu (bayt).
+/// Okuma tarafındaki sınırla (`native/src/util.rs` MAX_TEXT_READ) AYNI tutulmalı.
+pub const MAX_NOTE_BYTES: u64 = 2 << 20;
+/// B1: Tek bir toplu akışta (protokol 2) kabul edilen en çok toplam bayt ve kayıt (dosya + klasör) sayısı.
+pub const MAX_STREAM_BYTES: u64 = 256 << 20;
+pub const MAX_STREAM_RECORDS: u32 = 4096;
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
@@ -107,14 +113,25 @@ pub fn is_note_name(n: &str) -> bool {
 
 const MAX_NAME_BYTES: usize = 200;
 
-/// Android ile aynı temizleme: yol parçaları atılır, kontrol karakterleri ve `: * ? " < > |` → `_`,
+/// Görünmez / yön değiştiren / biçim denetim karakterleri (U+202E RLO gibi): ad içinde sahte uzantı
+/// (`fatura<RLO>fdp.apk` ekranda "faturakpa.pdf" görünür) ve gizli ad üretmek için kullanılır; adlarda `_` olur.
+/// Küme: DEL + C1 denetimleri, U+00AD, U+061C, U+180E, U+200B-200F, U+202A-202E, U+2060-206F, U+FEFF, U+FFF9-FFFB.
+/// (Kotlin tarafında `Shared.kt` içindeki SPOOF ile AYNI tutulmalı.)
+pub fn is_spoof_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x7F..=0x9F | 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB
+    )
+}
+
+/// Android ile aynı temizleme: yol parçaları atılır, kontrol/bidi/görünmez karakterler ve `: * ? " < > |` → `_`,
 /// baştaki noktalar atılır, en çok 120 karakter ve 200 bayt.
 pub fn clean_name(s: &str) -> String {
     let n = s.rsplit('/').next().unwrap_or(s);
     let n = n.rsplit('\\').next().unwrap_or(n);
     let n: String = n
         .chars()
-        .map(|c| if (c as u32) < 32 || ":*?\"<>|".contains(c) { '_' } else { c })
+        .map(|c| if (c as u32) < 32 || is_spoof_char(c) || ":*?\"<>|".contains(c) { '_' } else { c })
         .collect();
     let mut n: String = n.trim_start_matches('.').chars().take(120).collect();
     // Dosya sistemi sınırı karakter değil bayt (255): `.rastgele.part` ve ` (2)` eki için pay bırak.
@@ -188,7 +205,7 @@ pub fn is_sync_name(n: &str, dl: bool) -> bool {
     }
     let l = n.to_lowercase();
     !n.starts_with('.')
-        && !n.chars().any(|c| (c as u32) < 32 || ":*?\"<>|\\".contains(c))
+        && !n.chars().any(|c| (c as u32) < 32 || is_spoof_char(c) || ":*?\"<>|\\".contains(c))
         && !l.ends_with(".part")
         && !l.ends_with(".tmp")
         && !l.ends_with(".crdownload")
@@ -225,7 +242,7 @@ pub fn resolve_scoped(rel: &str, root: &Path, dir: bool, dl: bool) -> Option<Pat
         if sg.is_empty() || *sg == "." || *sg == ".." || sg.len() > 240 {
             return None;
         }
-        if sg.chars().any(|c| (c as u32) < 32 || ":*?\"<>|\\".contains(c)) {
+        if sg.chars().any(|c| (c as u32) < 32 || is_spoof_char(c) || ":*?\"<>|\\".contains(c)) {
             return None;
         }
     }
@@ -338,6 +355,11 @@ mod tests {
         assert_eq!(clean_name("C:\\x\\y?.txt"), "y_.txt");
         assert_eq!(clean_name("...gizli"), "gizli");
         assert_eq!(clean_name("..."), "file");
+        // PR1/MS6: bidi + görünmez karakterler `_` olur (sahte uzantı / gizli ad engeli)
+        assert_eq!(clean_name("fatura\u{202E}fdp.apk"), "fatura_fdp.apk");
+        assert_eq!(clean_name("a\u{200B}b\u{FEFF}c\u{2066}d"), "a_b_c_d");
+        assert_eq!(clean_name("\u{200E}.gizli"), "_.gizli");
+        assert_eq!(clean_name("ğüşiö çĞ.txt"), "ğüşiö çĞ.txt");
         assert_eq!(clean_name(&"a".repeat(300)).chars().count(), 120);
         let uzun = clean_name(&"あ".repeat(300));
         assert!(uzun.len() <= 200 && !uzun.is_empty());
@@ -351,6 +373,8 @@ mod tests {
         assert!(resolve("a/../../evil.url", &d, false).is_none());
         assert!(resolve("note.exe", &d, false).is_none());
         assert!(resolve("/abs.url", &d, false).is_none());
+        assert!(resolve("a\u{202E}b.url", &d, false).is_none());
+        assert!(resolve("x\u{200B}/b.url", &d, false).is_none());
         assert!(resolve("folder/note.url", &d, false).is_some());
         assert!(resolve("folder", &d, true).is_some());
         let _ = std::fs::remove_dir_all(d);

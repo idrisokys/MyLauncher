@@ -7,7 +7,8 @@
 //! * Anahtar: yol + dosya boyutu + değişme zamanı (ms) + etiket (küçük resim türü) → dosya değişince girdi kendiliğinden geçersiz olur.
 //! * Biçim: JPEG (kalite 85). Saydam (alfa < 255) görüntüler JPEG'e yazılmaz (alfa kaybolurdu); onlar önbelleksiz çözülür.
 //! * Yazma atomiktir (önce `.part`, sonra `rename`); okunamayan/bozuk girdi sessizce "yok" sayılır.
-//! * `trim`: toplam boyut sınırı aşılınca en eski girdiler silinir.
+//! * `trim`: toplam boyut sınırı aşılınca en eski girdiler silinir; ayrıca 30 günden eski girdiler (K3) ve takılı kalmış `.part` dosyaları silinir.
+//! * `get` isabeti girdinin değişme zamanını yeniler (K2) -> "en eski" = en uzun süredir KULLANILMAYAN (LRU benzeri).
 //!
 //! Bayt biçimi `imaging::decode_for_android` ile aynıdır: [w:i32 LE][h:i32 LE] + RGBA (opak olduğundan premultiplied ile aynı).
 
@@ -17,11 +18,28 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const QUALITY: u8 = 85;
 /// Tek bir küçük resim için üst sınır (yanlış/kötü girdi bellek şişirmesin).
 const MAX_PIXELS: usize = 4096 * 4096;
+/// K2: isabette mtime en çok bu sıklıkta yenilenir (her `get`te ekstra yazma olmasın).
+const TOUCH_AFTER: Duration = Duration::from_secs(3600);
+/// K3: bu süredir hiç kullanılmayan girdi silinir (taşınan/silinen dosyaların öksüz küçük resimleri diskte sonsuza dek kalmasın).
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+/// Yarım kalmış `.part` yazımı (çökme/öldürülme) bu süreden sonra çöp sayılır.
+const PART_MAX_AGE: Duration = Duration::from_secs(3600);
+
+/// K2: girdi `TOUCH_AFTER`'dan eskiyse değişme zamanını şimdiye çeker (en iyi çaba; hata yok sayılır).
+fn touch(p: &Path) {
+    let Ok(md) = fs::metadata(p) else { return };
+    let stale = md.modified().ok().and_then(|t| t.elapsed().ok()).map_or(false, |e| e > TOUCH_AFTER);
+    if stale {
+        if let Ok(f) = fs::OpenOptions::new().write(true).open(p) {
+            let _ = f.set_modified(SystemTime::now());
+        }
+    }
+}
 
 fn fnv1a(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -60,6 +78,7 @@ pub fn get(path: &str, cache_dir: &str, tag: i32) -> Option<Vec<u8>> {
     if w == 0 || h == 0 {
         return None;
     }
+    touch(&p); // K2: kullanılan girdi budamada en son silinsin
     let mut out = Vec::with_capacity(8 + rgba.as_raw().len());
     out.extend_from_slice(&(w as i32).to_le_bytes());
     out.extend_from_slice(&(h as i32).to_le_bytes());
@@ -102,8 +121,8 @@ pub fn put(path: &str, cache_dir: &str, tag: i32, w: u32, h: u32, rgba: &[u8]) -
     true
 }
 
-/// Toplam boyut `max_bytes`'ı aşarsa en eski girdileri (değişme zamanına göre) %80'e inene kadar siler.
-/// Dönüş: kalan toplam bayt.
+/// 30 günden eski girdileri (K3) ve takılı `.part` dosyalarını siler; sonra toplam boyut `max_bytes`'ı aşarsa
+/// en eski (en uzun süredir kullanılmayan, bkz. `touch`) girdileri %80'e inene kadar siler. Dönüş: kalan toplam bayt.
 pub fn trim(cache_dir: &str, max_bytes: u64) -> u64 {
     let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
     let Ok(top) = fs::read_dir(cache_dir) else { return 0 };
@@ -121,6 +140,13 @@ pub fn trim(cache_dir: &str, max_bytes: u64) -> u64 {
             }
         }
     }
+    // K3: yaş sınırı. Gelecekteki mtime (saat değişimi) hata verir -> yaş 0 sayılır, dosya korunur.
+    let now = SystemTime::now();
+    files.retain(|(p, _, mt)| {
+        let age = now.duration_since(*mt).unwrap_or_default();
+        let limit = if p.extension().map_or(false, |e| e == "part") { PART_MAX_AGE } else { MAX_AGE };
+        !(age > limit && fs::remove_file(p).is_ok())
+    });
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     if total <= max_bytes {
         return total;
@@ -243,6 +269,54 @@ mod tests {
         // en yeni dosya hayatta kalır
         assert!(cd.join("aa").join("9.jpg").exists());
         assert!(!cd.join("aa").join("0.jpg").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn backdate(p: &Path, secs: u64) {
+        let f = fs::OpenOptions::new().write(true).open(p).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(secs)).unwrap();
+    }
+
+    fn age_secs(p: &Path) -> u64 {
+        fs::metadata(p).unwrap().modified().unwrap().elapsed().map(|d| d.as_secs()).unwrap_or(0)
+    }
+
+    /// K2: isabet girdinin mtime'ını yeniler (yoksa sık görülen eski küçük resimler önce silinirdi).
+    #[test]
+    fn get_hit_refreshes_mtime() {
+        let d = tmp("touch");
+        let src = d.join("a.jpg");
+        fs::write(&src, b"kaynak").unwrap();
+        let sp = src.to_str().unwrap();
+        let cd = d.join("c");
+        let cds = cd.to_str().unwrap();
+        assert!(put(sp, cds, 5, 8, 8, &solid(8, 8, 1, 2, 3, 255)));
+        let ep = entry_path(&cd, &key(sp, 5).unwrap());
+        backdate(&ep, 2 * 24 * 3600);
+        assert!(age_secs(&ep) > 24 * 3600);
+        assert!(get(sp, cds, 5).is_some());
+        assert!(age_secs(&ep) < 600, "{}", age_secs(&ep));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// K3: 30 günden eski girdi ve 1 saatten eski `.part` boyut sınırı aşılmasa bile silinir; yeniler kalır.
+    #[test]
+    fn trim_expires_old_entries_and_stale_parts() {
+        let d = tmp("age");
+        let cd = d.join("c");
+        let sub = cd.join("aa");
+        fs::create_dir_all(&sub).unwrap();
+        for f in ["eski.jpg", "yeni.jpg", "eski.1.part", "yeni.2.part"] {
+            fs::write(sub.join(f), vec![0u8; 10]).unwrap();
+        }
+        backdate(&sub.join("eski.jpg"), 40 * 24 * 3600);
+        backdate(&sub.join("eski.1.part"), 2 * 3600);
+        let left = trim(cd.to_str().unwrap(), 1 << 30);
+        assert_eq!(left, 20);
+        assert!(!sub.join("eski.jpg").exists());
+        assert!(!sub.join("eski.1.part").exists());
+        assert!(sub.join("yeni.jpg").exists());
+        assert!(sub.join("yeni.2.part").exists());
         let _ = fs::remove_dir_all(&d);
     }
 }

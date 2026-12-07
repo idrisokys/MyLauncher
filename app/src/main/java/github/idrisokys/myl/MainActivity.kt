@@ -1,6 +1,7 @@
 package github.idrisokys.myl
 
 import github.idrisokys.myl.common.Notice
+import github.idrisokys.myl.fileserver.FileServerService
 import github.idrisokys.myl.qs.QsPermActivity
 import github.idrisokys.myl.qs.ReceiverService
 import github.idrisokys.myl.qs.SendPopup
@@ -183,9 +184,10 @@ class MainActivity : Activity() {
     private var folderDialog: Dialog? = null
     private var askedContacts = false
     private var pendingCallNumber: String? = null   // CALL_PHONE izni beklenirken
-    private lateinit var moveBtn: ImageView
+    private lateinit var notesBtn: ImageView   // kalem: dokun = Notlarım, basılı tut = dosya sunucusu aç/kapat (açıkken mavi)
+    private var fsShown = FileServerService.running
     private lateinit var qsBtn: ImageView       // Hızlı Paylaş: dokun = aç/kapat; açıkken simge "ON" olur
-    private lateinit var actionBtn: ImageView   // normalde ayarlar, düzenleme modunda klasör simgesi
+    private lateinit var actionBtn: ImageView   // normalde Dosyalarım (basılı tut: menü), düzenleme modunda klasör ekle
     private var editMode = false
 
     private fun dp(v: Int) = (v * density).toInt()
@@ -212,7 +214,9 @@ class MainActivity : Activity() {
         loadPrefs()
         ReceiverService.stateListener = { main.post { if (!isDestroyed) updateQsBtn() } }
         ReceiverService.eventListener = { msg -> main.post { if (!isDestroyed) toast(msg) } }   // Dosya alındı / gönderildi: şeffaf mesaj
+        FileServerService.stateListener = { main.post { if (!isDestroyed) updateFsBtn() } }
         updateQsBtn()
+        updateFsBtn()
         cleanOldShareTargets()
         startReload()
         launcherApps.registerCallback(callback)
@@ -237,6 +241,7 @@ class MainActivity : Activity() {
         // Kurulum / kaldırma / güncelleme LauncherApps.Callback ile (pkgChanged) yakalanır.
         root.post { refreshWindow() }
         updateQsBtn()
+        updateFsBtn()
         updateDateHint()
         tryAutoRestore()          // izin sonradan verildiyse yeni kurulumdaki düzen şimdi geri gelir
         if (github.idrisokys.myl.common.FirstSetup.pending(this)) firstSetup.resume()   // ilk açılış: varsayılan başlatıcı, sonra asistan (bir kerelik)
@@ -261,6 +266,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         ReceiverService.stateListener = null
         ReceiverService.eventListener = null
+        FileServerService.stateListener = null
         sendPopup?.dispose()
         launcherApps.unregisterCallback(callback)
         try { unregisterReceiver(dateReceiver) } catch (_: Exception) {}
@@ -419,16 +425,17 @@ class MainActivity : Activity() {
         pill.addView(qsBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(0) })
         pill.addView(search, LinearLayout.LayoutParams(0, dp(46), 1f))
 
-        moveBtn = ImageView(this).apply {
+        notesBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_edit)
+            contentDescription = "Notlarım"
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0)
             }
-            // Dokun: Notlarım açılır (düzenleme modu açıksa önce modu kapatır). Basılı tut: düzenleme modu aç/kapat
-            setOnClickListener { if (editMode) setEditMode(false) else openNotes() }
-            setOnLongClickListener { setEditMode(!editMode); true }
+            // Dokun: Notlarım açılır. Basılı tut: dosya sunucusu açılır/kapanır (açıkken simge mavi)
+            setOnClickListener { openNotes() }
+            setOnLongClickListener { toggleFileServer(); true }
         }
         actionBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_menu_folder)
@@ -437,12 +444,12 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setColor(0)
             }
-            // Dokun: Dosyalarım açılır (düzenleme modunda klasör seçici). Basılı tut: ayarlar menüsü
+            // Dokun: Dosyalarım açılır (düzenleme modunda klasör seçici). Basılı tut: menü (düzenleme modu, ayarlar...)
             setOnClickListener { if (editMode) showFolderPicker() else openFiles() }
-            setOnLongClickListener { if (editMode) false else { showSettingsMenu(this); true } }
+            setOnLongClickListener { showSettingsMenu(this); true }
         }
         pill.addView(actionBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(0) })
-        pill.addView(moveBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(0) })
+        pill.addView(notesBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(0) })
 
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -667,8 +674,32 @@ class MainActivity : Activity() {
     private fun setEditMode(on: Boolean) {
         if (editMode == on) return
         editMode = on
-        (moveBtn.background as GradientDrawable).setColor(if (on) ACTIVE_RED else IDLE_BG)
+        (actionBtn.background as GradientDrawable).setColor(if (on) ACTIVE_RED else IDLE_BG)   // düzenleme modu göstergesi: klasör düğmesi kırmızı
         actionBtn.setImageResource(if (on) R.drawable.ic_folder_add else R.drawable.ic_menu_folder)
+    }
+
+    // ---------- Dosya sunucusu ----------
+    /** Kalem simgesine basılı tutunca: açıksa kapatır; kapalıysa izin varsa açar. */
+    private fun toggleFileServer() {
+        if (!FileServerService.running && !Store.hasAccess(this)) {
+            toast("Tüm dosyalara erişim izni gerekli")
+            if (!Store.openAccessSettings(this)) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_SEND)
+            return
+        }
+        if (!FileServerService.running && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)   // adres bildirimde görünür
+        FileServerService.toggle(this)
+    }
+
+    /** Sunucu açıkken kalem simgesi mavi; durum değişince yeşil onay (açıldı/kapandı) ya da kırmızı çarpı (açılamadı). */
+    private fun updateFsBtn() {
+        if (!::notesBtn.isInitialized) return
+        val on = FileServerService.running
+        if (on) notesBtn.setColorFilter(FS_BLUE) else notesBtn.clearColorFilter()
+        if (FileServerService.failed) { FileServerService.failed = false; Notice.show(this, "Dosya sunucusu açılamadı", false, true) }
+        else if (on != fsShown) Notice.show(this, if (on) "Dosya sunucusu açık" else "Dosya sunucusu kapalı", false, false)
+        fsShown = on
     }
 
     private fun showSettingsMenu(anchor: View) {
@@ -698,7 +729,9 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(50), dp(40)))
         }
 
-        // En üstte Varsayılan uygulamalar kısayolu (Ayarlar > Varsayılan uygulamalar); sonra diğerleri
+        // En üstte düzenleme modu (açıksa kırmızı; dokununca kapanır), sonra Varsayılan uygulamalar kısayolu; sonra diğerleri
+        row(if (editMode) "Düzenleme modunu kapat" else "Düzenleme modu", R.drawable.ic_menu_edit_mode,
+            if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
         row("Varsayılan uygulamalar", R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
 
         box.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
@@ -1127,10 +1160,13 @@ class MainActivity : Activity() {
         const val REQ_SEND = 5
         const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
+        const val REQ_NOTIF = 7
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2
         const val ACTIVE_RED = 0xCC8B0000.toInt()   // koyu kırmızı: düzenleme modu ve Hızlı Paylaş açıkken
         const val IDLE_BG = 0x00000000
+        const val FS_BLUE = 0xFF2F8CFF.toInt()      // dosya sunucusu açıkken kalem simgesi
+        const val MENU_ACTIVE = 0xFFFF5252.toInt()  // menüde açık olan mod simgesi (koyu menü zemininde okunur kırmızı)
         const val QS_COOLDOWN_MS = 2000L   // Hızlı Paylaş açma/kapama arası en az bekleme
         const val WA_PKG = "com.whatsapp"
         const val WA_BIZ_PKG = "com.whatsapp.w4b"

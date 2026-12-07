@@ -1,3 +1,11 @@
+# MyL — dosya sunucusu entegrasyonu
+
+- Salt-okunur dosya sunucusu (`fileserver/FileServer.kt`, `FileServerService.kt`) MyL'nin parçası oldu; ayrı uygulamadaki `MainActivity`, `Tile` (Hızlı Ayarlar karosu) ve ayrı APK artık gereksiz, taşınmadı.
+- Ana ekranda **kalem simgesine basılı tut**: sunucu açılır/kapanır (`http://<ip>:8080`, kök `<ana dizin>/server`); açıkken kalem **mavi**. Dokunma hâlâ Notlarım'ı açar.
+- **Düzenleme modu** artık klasör simgesine basılı tutunca çıkan menünün en üstünde (dört yönlü ok simgesi; açıkken kırmızı, dokununca kapanır). Mod açıkken klasör düğmesi kırmızı arka planlı olur.
+- Manifest: `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `FileServerService`.
+- Derleme bu ortamda denenmedi (Kotlin/Gradle yok).
+
 # MyL 1.15 — performans / pil ve temizlik
 
 **Pil ve performans**

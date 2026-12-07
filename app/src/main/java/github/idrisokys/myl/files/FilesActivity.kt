@@ -42,6 +42,9 @@ open class FilesActivity : Activity() {
     private var cur: File? = null; private var list: List<File>? = null; private var listTitle = ""
     private var editMode = false
     private lateinit var editV: ImageView   // sağ üstte seçim (düzenleme) modu düğmesi
+    private lateinit var searchV: ImageView   // seçim düğmesinin solunda arama düğmesi
+    private lateinit var searchBar: LinearLayout; private lateinit var searchEt: EditText
+    private var searchOpen = false; private var searchGen = 0
     private var picking = false; private val sel = linkedSetOf<File>()
     private var clip = listOf<File>(); private var cut = false
     private var showHidden = true; private var asked = false
@@ -85,6 +88,27 @@ open class FilesActivity : Activity() {
             contentDescription = "Seçimi kapat"
             setOnClickListener { sel.clear(); editMode = false; refresh(true) }
         }
+        searchV = ImageView(this).apply {
+            setImageDrawable(Icons.lens()); setColorFilter(Color.WHITE); setPadding(dp(8), dp(8), dp(8), dp(8)); visibility = View.GONE
+            contentDescription = L("Ara", "Search")
+            setOnClickListener { if (searchOpen) closeSearch() else openSearch() }
+        }
+        searchEt = EditText(this).apply {
+            hint = L("Bu klasörde ara…", "Search in this folder…"); setHintTextColor(0xFF888888.toInt()); setTextColor(Color.WHITE); textSize = 16f
+            isSingleLine = true; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GradientDrawable().apply { setColor(card); cornerRadius = dp(20).toFloat() }
+            setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { runSearch(text.toString()); true } else false }
+        }
+        searchBar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(bar); visibility = View.GONE
+            addView(searchEt, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(ImageView(this@FilesActivity).apply {
+                setImageDrawable(Icons.send()); setColorFilter(Color.WHITE); setPadding(dp(8), dp(8), dp(8), dp(8))
+                contentDescription = L("Gönder", "Send")
+                setOnClickListener { runSearch(searchEt.text.toString()) }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        }
         titleRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(titleV, LinearLayout.LayoutParams(-2, -2)); addView(closeV, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -92,8 +116,10 @@ open class FilesActivity : Activity() {
         val center = FrameLayout(this).apply {
             addView(titleRow, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
             addView(crumbS, FrameLayout.LayoutParams(-1, -1))
+            addView(searchBar, FrameLayout.LayoutParams(-1, -1))
         }
         tb.setPadding(dp(12), 0, dp(12), 0); tb.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
+        tb.addView(searchV, LinearLayout.LayoutParams(dp(40), dp(40)))
         tb.addView(editV, LinearLayout.LayoutParams(dp(40), dp(40)))
         body = FrameLayout(this)
         col.addView(tb, -1, dp(54)); col.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -151,6 +177,7 @@ open class FilesActivity : Activity() {
         // Seçim modu düğmesi: etkinken açık mor, değilken beyaz; paylaşım kaydı / klasör seçme ekranlarında ve ana listede yok
         val canEdit = pendingShare == null && !picking && (cur != null || list != null)
         editV.visibility = if (canEdit) View.VISIBLE else View.GONE
+        searchV.visibility = if (canEdit && cur != null) View.VISIBLE else View.GONE
         editV.setColorFilter(if (editMode) 0xFFD0BCFF.toInt() else Color.WHITE)
     }
 
@@ -173,6 +200,7 @@ open class FilesActivity : Activity() {
     }
 
     private fun home() {
+        searchGen++; closeSearch(false)
         cur = null; list = null; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
         chrome("Dosyalarım")
         val g = GridLayout(this).apply { columnCount = 3; setPadding(dp(6), dp(16), dp(6), dp(16)) }
@@ -223,7 +251,7 @@ open class FilesActivity : Activity() {
         refresh()
     }
 
-    private fun browse(d: File) { cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
+    private fun browse(d: File) { searchGen++; cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
 
     /** Açık klasörün Rust'tan gelen meta verisi (boyut/tarih/alt öğe sayısı); arama listelerinde null. */
     private var metaMap: Map<String, Native.Meta>? = null
@@ -398,6 +426,67 @@ open class FilesActivity : Activity() {
         }
     }
 
+
+    // ======================= ARAMA =======================
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(searchEt.windowToken, 0)
+    }
+
+    /** Arama çubuğu seçim düğmesinin solundan sola doğru açılır. */
+    private fun openSearch() {
+        if (searchOpen || cur == null) return
+        searchOpen = true
+        val w = (searchBar.parent as View).width.toFloat()
+        searchBar.visibility = View.VISIBLE; searchBar.alpha = 0f; searchBar.translationX = w
+        searchBar.animate().translationX(0f).alpha(1f).setDuration(180).start()
+        searchEt.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(searchEt, 0)
+    }
+
+    private fun closeSearch(animate: Boolean = true) {
+        if (!searchOpen) return
+        searchOpen = false
+        hideKeyboard()
+        if (!animate) { searchBar.animate().cancel(); searchBar.visibility = View.GONE; return }
+        val w = (searchBar.parent as View).width.toFloat()
+        searchBar.animate().translationX(w).alpha(0f).setDuration(160).withEndAction { if (!searchOpen) searchBar.visibility = View.GONE }.start()
+    }
+
+    private fun fold(x: String) = x.replace('İ', 'i').replace('ı', 'i').lowercase(Locale.ROOT)
+
+    /** Açık klasörde ve tüm alt klasörlerinde ad eşleşmesi arar; sonuçlar özel liste olarak gösterilir (geri tuşu klasöre döner). */
+    private fun runSearch(q: String) {
+        val base = cur ?: return
+        val query = q.trim()
+        if (query.isEmpty()) return
+        closeSearch()
+        val gen = ++searchGen
+        val showH = showHidden
+        Notice.show(this, L("Aranıyor…", "Searching…"), false)
+        Thread {
+            val key = fold(query); val out = ArrayList<File>(); val seen = HashSet<String>()
+            fun walk(d: File) {
+                if (gen != searchGen) return
+                val cn = try { d.canonicalPath } catch (e: Exception) { return }
+                if (!seen.add(cn)) return   // simge bağlantı döngülerine karşı
+                val kids = d.listFiles() ?: return
+                for (k in kids) {
+                    if (gen != searchGen) return
+                    if (!showH && k.name.startsWith(".")) continue
+                    if (fold(k.name).contains(key)) out.add(k)
+                    if (k.isDirectory) walk(k)
+                }
+            }
+            walk(base)
+            runOnUiThread {
+                if (gen != searchGen || isFinishing || isDestroyed) return@runOnUiThread
+                list = out; listTitle = L("Arama: ", "Search: ") + query + " (${out.size})"
+                sel.clear(); editMode = false
+                refresh()
+                if (out.isEmpty()) Notice.show(this, L("Sonuç bulunamadı", "No results"), false)
+            }
+        }.start()
+    }
 
     /** Sağ üstteki düğme: düzenleme (seçim) modunu açar / kapatır. */
     private fun toggleEditMode() { editMode = !editMode; sel.clear(); refresh(true) }
@@ -825,6 +914,7 @@ open class FilesActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            searchOpen -> closeSearch()
             pendingShare != null -> { val c = cur; if (c == null || c == root || c.parentFile?.canRead() != true) cancelShare() else browse(c.parentFile!!) }
             editMode -> { sel.clear(); editMode = false; refresh() }
             list != null -> { list = null; if (cur != null) refresh() else home() }

@@ -63,7 +63,6 @@ class SendPopup(
     private var syncView = false                 // true: cihaz listesi yerine eşitleme seçenekleri
     private var syncRunning = false
     private var syncStarted = false             // eşitleme penceresi açılışında bir kez otomatik başlar
-    private var toLink = false                   // gönderim/eşitleme klasörü: false = Download (varsayılan), true = Link; sol baştaki dolu daire seçili olanı gösterir
 
     private var live: List<Peer>? = null         // null = tarama sürüyor; liste = doğrulanmış açık cihazlar
     private var disposed = false                 // dispose() sonrası gelen gecikmiş show*() çağrıları yok sayılır (sahipsiz pencere açılmasın)
@@ -283,39 +282,14 @@ class SendPopup(
         }
     }
 
-    /** "● Download   ○ Link": soldaki daire dolu olan klasöre gönderilir (varsayılan Download). */
-    private fun folderRow(onChange: () -> Unit): View {
-        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), dp(4)) }
-        fun opt(label: String, link: Boolean): View {
-            val on = toLink == link
-            val o = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0); selectable(this)
-                setOnClickListener { if (toLink != link) { toLink = link; shownKey = ""; onChange() } }
-            }
-            o.addView(View(act).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    if (on) setColor(Color.WHITE) else { setColor(Color.TRANSPARENT); setStroke(dp(2), Color.WHITE) }
-                }
-            }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) })
-            o.addView(TextView(act).apply { text = label; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) })
-            return o
-        }
-        row.addView(opt(L("İndir", "Download"), false), LinearLayout.LayoutParams(0, dp(40), 1f))
-        row.addView(opt("Link", true), LinearLayout.LayoutParams(0, dp(40), 1f))
-        return row
-    }
-
     private fun refreshList() {
         val lst = list ?: return
         if (syncView && !statusMode) { renderSync(lst); return }
         val peers = if (statusMode) listOfNotNull(target) else (live ?: emptyList())
-        val key = (if (live == null && !statusMode) "scan|" else "done|") + (if (toLink) "L|" else "D|") + peers.joinToString("|") { it.id + ":" + it.name }
+        val key = (if (live == null && !statusMode) "scan|" else "done|") + peers.joinToString("|") { it.id + ":" + it.name }
         if (key == shownKey && lst.childCount > 0) return
         shownKey = key
         lst.removeAllViews()
-        if (!statusMode) lst.addView(folderRow { refreshList() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         if (peers.isEmpty()) {
             lst.addView(TextView(act).apply {
                 text = if (live == null && !statusMode) L("Cihazlar aranıyor…", "Searching for devices…")
@@ -400,7 +374,7 @@ class SendPopup(
         myListener = l
         ReceiverService.sendListener = l
         try {
-            Sender.submit(act, uris, p.id, toLink)
+            Sender.submit(act, uris, p.id, false)   // gönderim her zaman karşı cihazın Download klasörüne
         } catch (e: Exception) {
             onStatus(2, L("Gönderilemedi", "Could not send"))
         }
@@ -445,7 +419,7 @@ class SendPopup(
         awaitingPick = false
         statusMode = false
         target = null
-        syncView = false; syncStarted = false; hdrTitle = null; toLink = false
+        syncView = false; syncStarted = false; hdrTitle = null
         list = null; line1 = null; line2 = null; live = null
     }
 }

@@ -167,18 +167,22 @@ object Store {
 
     private fun children(dir: Uri): List<Entry> = childrenOrNull(dir) ?: emptyList()
 
+    private val trCollator: java.text.Collator = java.text.Collator.getInstance(java.util.Locale("tr", "TR")).apply { strength = java.text.Collator.PRIMARY }
+
     private fun ordered(all: List<Entry>): List<Entry> {
         val files = all.filter { !it.name.startsWith(".") && (it.isDir || it.name.endsWith(".url", true) || it.name.endsWith(".txt", true)) }
-        val byName = files.associateBy { it.name }
+        val notes = files.filter { !it.isDir }
+        // Klasörler her zaman en altta, Türkçe harf sırasında (sabitlenmiş olsalar da)
+        val dirs = files.filter { it.isDir }.sortedWith { a, b -> trCollator.compare(a.name, b.name) }
+        val byName = notes.associateBy { it.name }
         val ord = readOrder(all).distinct().mapNotNull { byName[it] }
         val seen = ord.mapTo(HashSet()) { it.name }
-        val rest = files.filter { it.name !in seen }.sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
-        val all2 = ord + rest
+        val rest = notes.filter { it.name !in seen }.sortedBy { it.name.lowercase() }
+        val notes2 = ord + rest
         val pins = readPinned(all)
-        if (pins.isEmpty()) return all2
-        all2.forEach { it.pinned = it.name in pins }
-        // Sabitlenenler başta (kendi aralarında mevcut sıra korunur)
-        return all2.filter { it.pinned } + all2.filter { !it.pinned }
+        (notes2 + dirs).forEach { it.pinned = it.name in pins }
+        // Sabitlenen notlar başta (kendi aralarında mevcut sıra korunur), klasörler en sonda
+        return notes2.filter { it.pinned } + notes2.filter { !it.pinned } + dirs
     }
 
     private fun readPinned(all: List<Entry>): Set<String> {

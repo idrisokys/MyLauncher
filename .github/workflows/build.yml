@@ -8,13 +8,18 @@ on:
 permissions:
   contents: write         # Release oluşturmak için
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0   # "Full Changelog" için önceki etiketler gerekir
 
       - uses: actions/setup-java@v4
         with:
@@ -79,10 +84,12 @@ jobs:
           name: Myl
           path: Myl.apk
 
-      # Release başlığı = commit konusu
+      # Release başlığı = commit konusu; açıklamada GitHub'ın "What's Changed" + "Full Changelog" kısmı
       - name: Release yayınla
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: ${{ steps.msg.outputs.subject }}
+          generate_release_notes: true
           files: Myl.apk

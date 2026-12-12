@@ -75,8 +75,28 @@ object NoteSync {
     private val autoRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var autoLast = 0L
 
+    private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private var pending: Runnable? = null
+
+    /** Bu cihazda not değişince: art arda değişiklikler birleştirilir, tarama sürüyorsa bitmesi beklenir (değişiklik kaçmaz). */
+    @Synchronized
+    fun changed(c: Context) {
+        val app = c.applicationContext
+        if (!ReceiverService.enabled(app)) return
+        pending?.let { handler.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                if (autoRunning.get()) { handler.postDelayed(this, 2000); return }
+                autoLast = 0L
+                autoScan(app)
+            }
+        }
+        pending = r
+        handler.postDelayed(r, 1500)
+    }
+
     /**
-     * Otomatik eşitleme KURALI: Hızlı Paylaş açıkken (servis başlayınca ve ağ bağlantısı gelince/değişince) cihaz taraması
+     * Otomatik eşitleme KURALI: Hızlı Paylaş açıkken (servis başlayınca, ağ bağlantısı gelince/değişince ve not değişince) cihaz taraması
      * yapılır ve bulunan açık cihazlarla eşitlenir. Eşitleme yalnızca yeni/değişen dosyaları gönderir/alır; fark yoksa
      * sessiz kalır. Aynı anda tek tarama çalışır; art arda tetiklemeler 20 sn içinde birleştirilir.
      * Arka plan iş parçacığında çalışır; çağıran beklemez.

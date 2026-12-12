@@ -134,7 +134,6 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
     var selected by remember { mutableStateOf(setOf<String>()) } // düzenleme modunda işaretlenen öğeler
     var moving by remember { mutableStateOf<List<Entry>>(emptyList()) }   // taşınacak öğeler
     var dialog by remember { mutableStateOf<String?>(null) }
-    var syncPopup by remember { mutableStateOf(false) }          // Yenile'nin yanındaki eşitle simgesi: cihazlarla Link klasörü eşitleme penceresi
     var shareFiles by remember { mutableStateOf<List<java.io.File>?>(null) }   // Hızlı Paylaş ile gönderilecek dosyalar
     var renameText by remember { mutableStateOf("") }
     var txtDoc by remember { mutableStateOf<Pair<Entry, String>?>(null) }   // tam ekranda açık .txt (öğe, içerik)
@@ -227,6 +226,15 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
             if (it == null || it.offset < info.viewportStartOffset || it.offset + it.size > info.viewportEndOffset)
                 listState.animateScrollToItem((idx - 1).coerceAtLeast(0))
         }
+    }
+    // Seçim düğmesine basılı tutunca: klasörler dışındaki tüm kayıtlar seçilir
+    fun selectAllFiles() {
+        if (searchQuery != null) { searchJob?.cancel(); searchQuery = null; hits = null }
+        val keys = list.filter { !it.isDir }.map { it.key }.toSet()
+        if (keys.isEmpty()) return
+        focus.clearFocus()
+        editMode = true
+        selected = keys
     }
     fun open(e: Entry) {
         scope.launch {
@@ -397,7 +405,7 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
                     hint = if (rn.isDir) L("Klasör adı", "Folder name") else L("Ad", "Name"),
                     minLines = 1, maxLines = 4, send = true, onSend = { saveRename() })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    EditModeButton(editMode) { editMode = !editMode; selected = emptySet() }
+                    EditModeButton(editMode, { selectAllFiles() }) { editMode = !editMode; selected = emptySet() }
                     Spacer(Modifier.weight(1f))
                     IconButton({ clipboard.getText()?.text?.let { renameText = it.take(editCap) } }) { Icon(Icons.Default.ContentPaste, L("Yapıştır", "Paste")) }
                 }
@@ -405,8 +413,7 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
         } else if (editMode && selected.size > 1) Surface(color = NotesBar, tonalElevation = 0.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("${selected.size} seçili", "${selected.size} selected"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp))
-                EditModeButton(editMode) { editMode = false; selected = emptySet() }
-                IconButton({ syncPopup = true }) { Icon(Icons.Default.Sync, L("Cihazlarla eşitle", "Sync with devices")) }
+                EditModeButton(editMode, { selectAllFiles() }) { editMode = false; selected = emptySet() }
                 IconButton({ refreshAll() }) { Icon(Icons.Default.Refresh, L("Yenile", "Refresh")) }
                 Spacer(Modifier.weight(1f))
             }
@@ -417,8 +424,7 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2, maxLines = 8, send = true, onSend = { submit() })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    EditModeButton(editMode) { editMode = !editMode; selected = emptySet() }
-                    IconButton({ syncPopup = true }) { Icon(Icons.Default.Sync, L("Cihazlarla eşitle", "Sync with devices")) }
+                    EditModeButton(editMode, { selectAllFiles() }) { editMode = !editMode; selected = emptySet() }
                     IconButton({ refreshAll() }) { Icon(Icons.Default.Refresh, L("Yenile", "Refresh")) }
                     if (editMode && selected.isNotEmpty()) Text(L("${selected.size} seçili", "${selected.size} selected"), style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
                     Spacer(Modifier.weight(1f))
@@ -459,7 +465,7 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
                         },
                         headlineContent = { Text(e.title, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis) },
                         trailingContent = {
-                            // Üç nokta: tek dokunuş menü (Sabitle / Düzenle / Taşı / Paylaş / Sil)
+                            // Üç nokta: tek dokunuş menü (Sabitle / Düzenle / Taşı / Paylaş / Sil / Yeni klasör)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                             Box {
                                 var menu by remember { mutableStateOf(false) }
@@ -478,6 +484,7 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
                                     DropdownMenuItem(text = { Text(L("Taşı", "Move")) }, onClick = { menu = false; moving = targets; dialog = "move" })
                                     DropdownMenuItem(text = { Text(L("Paylaş", "Share")) }, onClick = { menu = false; shareEntries(targets) })
                                     DropdownMenuItem(text = { Text(L("Sil", "Delete")) }, onClick = { menu = false; deleteNow(targets) })
+                                    DropdownMenuItem(text = { Text(L("Yeni klasör", "New folder")) }, onClick = { menu = false; dialog = "folder" })
                                 }
                             }
                             }
@@ -536,18 +543,6 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
         }
     }
 
-    if (syncPopup) {
-        val view = androidx.compose.ui.platform.LocalView.current
-        DisposableEffect(Unit) {
-            var a: android.content.Context = ctx
-            while (a is android.content.ContextWrapper && a !is android.app.Activity) a = a.baseContext
-            val act = a as? android.app.Activity
-            val p = act?.let { github.idrisokys.myl.qs.SendPopup(it, { view }, center = true) }
-            p?.onClosed = { syncPopup = false }
-            view.post { p?.showSync() }
-            onDispose { p?.dispose() }
-        }
-    }
 }
 
 /** Dosyalarım'dan açılan .txt: dosyayı okur ve Notlarım'ın metin ekranında (okuma / düzenleme) gösterir; kapatınca etkinlikten çıkar. */
@@ -891,9 +886,11 @@ fun NativeEdit(
 
 /** Düzenleme modu düğmesi: iç içe iki halka. Mod açıkken vurgu rengiyle çizilir. */
 @Composable
-fun EditModeButton(active: Boolean, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+fun EditModeButton(active: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
     val c = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
-    IconButton(onClick) {
+    // IconButton basılı tutmayı desteklemediği için aynı boyutta tıklanabilir kutu
+    Box(Modifier.size(48.dp).clip(CircleShape).combinedClickable(onClick = onClick, onLongClick = onLongClick), Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
             val w = 2.dp.toPx()
             drawCircle(c, radius = size.minDimension / 2f - w / 2f, style = androidx.compose.ui.graphics.drawscope.Stroke(w))

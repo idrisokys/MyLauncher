@@ -48,6 +48,9 @@ object Store {
     }
 
     private fun file(u: Uri): File = File(u.path ?: "")
+
+    /** Not değişti: Hızlı Paylaş açıksa eşitleme planlanır. */
+    private fun changed() { appCtx?.let { github.idrisokys.myl.qs.NoteSync.changed(it) } }
     private fun uriOf(f: File): Uri = Uri.fromFile(f)
 
     /** Depolama erişim izni verilmiş mi? (Android 11+: "Tüm dosyalara erişim", daha eskilerde: depolama izni) */
@@ -231,6 +234,7 @@ object Store {
 
     /** [write] ile aynı; oluşan dosya adını döndürür (başarısızsa null). [keepName]: ad [clean]'den geçirilmez (var olan bir adı taşırken). */
     private fun writeNamed(dir: Uri, base: String, bytes: ByteArray, max: Int = 220, ext: String = ".url", keepName: Boolean = false): String? = synchronized(mutex) {
+        changed()
         try {
             val all = childrenOrNull(dir) ?: return null
             val taken = all.mapTo(HashSet()) { it.name.lowercase() }
@@ -271,6 +275,7 @@ object Store {
 
     /** Mevcut .txt dosyasının içeriğini baştan yazar (dosya adı değişmez). */
     fun writePlain(ctx: Context, uri: Uri, text: String): Boolean = synchronized(mutex) {
+        changed()
         try { file(uri).writeText(text, Charsets.UTF_8); true } catch (e: Exception) { false }
     }
 
@@ -330,6 +335,7 @@ object Store {
 
     /** Link ya da klasörü başka klasöre taşır. [from] öğenin şu an bulunduğu klasördür. */
     fun moveEntry(ctx: Context, e: Entry, from: Uri, target: Uri): Boolean = synchronized(mutex) {
+        changed()
         if (!e.isDir) return moveLink(ctx, e, target)
         try {
             val all = children(target)
@@ -353,6 +359,7 @@ object Store {
     }
 
     fun addFolder(ctx: Context, dir: Uri, name: String) = synchronized(mutex) {
+        changed()
         try {
             val all = children(dir)
             val base = clean(name, ADD_MAX)   // klasör adı da 116 ile sınırlı
@@ -366,6 +373,7 @@ object Store {
 
     /** Link (.url) veya klasör adını değiştirir; sıralamayı korur. */
     fun rename(ctx: Context, dir: Uri, e: Entry, title: String): Boolean = synchronized(mutex) {
+        changed()
         try {
             val base = clean(title, if (e.isDir || e.isTxt) ADD_MAX else 220)   // klasör ve .txt adları 116 ile sınırlı
             val newName = if (e.isDir) base else base + e.ext
@@ -399,6 +407,7 @@ object Store {
 
     /** "Sil": öğeyi silmez, ana dizindeki gizli .onemsiz klasörüne taşır (klasörse içeriğiyle birlikte). */
     fun trash(ctx: Context, uri: Uri): Boolean = synchronized(mutex) {
+        changed()
         val f = file(uri)
         val parent = f.parentFile
         val ok = moveToOnemsiz(f)
@@ -411,6 +420,7 @@ object Store {
      * (içerik = [text]; sıralamadaki yeri korunur, eski .url silinir). Dosya adı metnin ilk 100 karakteridir.
      */
     fun convertToTxt(ctx: Context, dir: Uri, e: Entry, text: String): Boolean = synchronized(mutex) {
+        changed()
         try {
             val all = childrenOrNull(dir) ?: return false
             val order = ordered(all).map { it.name }

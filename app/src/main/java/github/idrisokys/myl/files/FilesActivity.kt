@@ -495,15 +495,16 @@ open class FilesActivity : Activity() {
     private fun itemMenu(f: File, anchor: View) {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
-        // Sıra: Yeni klasör, Sil, Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
+        // Sıra: Yeni klasör, Sil, Taşı, Servere Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
         pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
         pm.menu.add(0, 3, 1, L("Sil", "Delete"))
         pm.menu.add(0, 1, 2, L("Taşı", "Move"))
-        pm.menu.add(0, 2, 3, L("Paylaş", "Share"))
-        pm.menu.add(0, 8, 4, "WhatsApp")
-        pm.menu.add(0, 7, 5, L("Ziple", "Zip"))
-        pm.menu.add(0, 5, 6, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
-        pm.menu.add(0, 6, 7, L("İğnele", "Pin to home"))
+        pm.menu.add(0, 9, 3, L("Servere Taşı", "Move to Server"))
+        pm.menu.add(0, 2, 4, L("Paylaş", "Share"))
+        pm.menu.add(0, 8, 5, "WhatsApp")
+        pm.menu.add(0, 7, 6, L("Ziple", "Zip"))
+        pm.menu.add(0, 5, 7, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
+        pm.menu.add(0, 6, 8, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 5 -> toggleTopPin(targets)
@@ -511,6 +512,7 @@ open class FilesActivity : Activity() {
                 7 -> zipItems(targets)
                 1 -> moveItems(targets); 2 -> shareFiles(targets)
                 8 -> shareViaWhatsApp(targets)
+                9 -> moveToServer(targets)
                 // Arama/özel listedeyken öğenin bulunduğu klasörde oluşturulur
                 4 -> newFolder(if (list != null) f.parentFile else null)
                 else -> deleteItems(targets)
@@ -523,6 +525,20 @@ open class FilesActivity : Activity() {
     private fun moveItems(x: List<File>) {
         clip = x; cut = true; sel.clear(); editMode = false; refresh()
         Notice.show(this, L("Hedef klasöre gidip Yapıştır'a basın", "Go to the target folder and tap Paste"), false)
+    }
+
+    /** "Servere Taşı": öğeleri hemen ana dizindeki "server" klasörüne taşır (klasör yoksa oluşturulur). */
+    private fun moveToServer(x: List<File>) {
+        // "Server" gibi farklı harflerle zaten varsa o klasör kullanılır
+        val d = root.listFiles()?.firstOrNull { it.isDirectory && it.name.equals("server", true) } ?: File(root, "server")
+        if (!d.isDirectory && !d.mkdirs()) { Notice.show(this, L("server klasörü oluşturulamadı", "Could not create the server folder"), true, error = true); return }
+        sel.clear(); editMode = false; refresh(true)
+        Notice.show(this, L("Taşınıyor…", "Moving…"), false)
+        transfer(x, d, true) { failed ->
+            if (list != null) list = list!!.filter { it.exists() }
+            refresh(true)
+            if (!isFinishing && !isDestroyed) Notice.show(this, if (failed == 0) L("server klasörüne taşındı", "Moved to the server folder") else L("$failed öğe taşınamadı", "Could not move $failed items"), true, error = failed > 0)
+        }
     }
 
     /** "Sil": öğeleri silmez, ana dizindeki gizli .onemsiz klasörüne taşır. .onemsiz içindekiler onayla kalıcı silinir. */
@@ -747,6 +763,14 @@ open class FilesActivity : Activity() {
 
     private fun paste() {
         val d = cur ?: return; val its = clip; val mv = cut; clip = listOf()
+        transfer(its, d, mv) { failed ->
+            refresh()
+            if (failed > 0 && !isFinishing && !isDestroyed) Notice.show(this, L("$failed öğe yapıştırılamadı", "Could not paste $failed items"), true, error = true)
+        }
+    }
+
+    /** [its] öğelerini arka planda [d] klasörüne taşır ([mv]) ya da kopyalar; bitince başarısız sayısıyla [done] çağrılır. */
+    private fun transfer(its: List<File>, d: File, mv: Boolean, done: (Int) -> Unit) {
         Thread {
             var failed = 0
             val dCanon = try { d.canonicalPath } catch (e: Exception) { d.absolutePath }
@@ -768,10 +792,7 @@ open class FilesActivity : Activity() {
                     if (copying && !copied) t.deleteRecursively()                       // yarım kopyayı temizle
                 }
             }
-            runOnUiThread {
-                refresh()
-                if (failed > 0 && !isFinishing && !isDestroyed) Notice.show(this, L("$failed öğe yapıştırılamadı", "Could not paste $failed items"), true, error = true)
-            }
+            runOnUiThread { done(failed) }
         }.start()
     }
 

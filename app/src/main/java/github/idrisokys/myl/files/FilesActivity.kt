@@ -495,20 +495,22 @@ open class FilesActivity : Activity() {
     private fun itemMenu(f: File, anchor: View) {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
-        // Sıra: Yeni klasör, Sil, Taşı, Paylaş, Ziple, Sabitle, İğnele
+        // Sıra: Yeni klasör, Sil, Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
         pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
         pm.menu.add(0, 3, 1, L("Sil", "Delete"))
         pm.menu.add(0, 1, 2, L("Taşı", "Move"))
         pm.menu.add(0, 2, 3, L("Paylaş", "Share"))
-        pm.menu.add(0, 7, 4, L("Ziple", "Zip"))
-        pm.menu.add(0, 5, 5, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
-        pm.menu.add(0, 6, 6, L("İğnele", "Pin to home"))
+        pm.menu.add(0, 8, 4, "WhatsApp")
+        pm.menu.add(0, 7, 5, L("Ziple", "Zip"))
+        pm.menu.add(0, 5, 6, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
+        pm.menu.add(0, 6, 7, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 5 -> toggleTopPin(targets)
                 6 -> pinToHome(targets)
                 7 -> zipItems(targets)
                 1 -> moveItems(targets); 2 -> shareFiles(targets)
+                8 -> shareViaWhatsApp(targets)
                 // Arama/özel listedeyken öğenin bulunduğu klasörde oluşturulur
                 4 -> newFolder(if (list != null) f.parentFile else null)
                 else -> deleteItems(targets)
@@ -708,6 +710,31 @@ open class FilesActivity : Activity() {
         if (files.isEmpty()) { Notice.show(this, L("Klasörler paylaşılamaz", "Folders cannot be shared"), false); return }
         sel.clear(); editMode = false; refresh(true)
         quickShareDialog(files)
+    }
+
+    /** "WhatsApp": dosya(lar) WhatsApp'ın kişi seçme ekranına gönderilir; kişiyi orada seçersiniz. Klasörler gönderilemez. */
+    private fun shareViaWhatsApp(x: List<File>) {
+        val files = x.filter { it.isFile }
+        if (files.isEmpty()) { Notice.show(this, L("Klasörler paylaşılamaz", "Folders cannot be shared"), false); return }
+        sel.clear(); editMode = false; refresh(true)
+        val uris = ArrayList(files.map { uri(it) })
+        val mimes = files.map { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase()) ?: "application/octet-stream" }.distinct()
+        val mime = when {
+            mimes.size == 1 -> mimes[0]
+            mimes.all { it.startsWith("image/") } -> "image/*"
+            else -> "*/*"
+        }
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            i.setType(mime).setPackage(pkg)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.clipData = ClipData.newRawUri("", uris[0]).also { c -> for (k in 1 until uris.size) c.addItem(ClipData.Item(uris[k])) }
+            try { startActivity(i); return }
+            catch (e: ActivityNotFoundException) { }
+            catch (e: Exception) { break }
+        }
+        Notice.show(this, L("WhatsApp bulunamadı", "WhatsApp not found"), false)
     }
 
     private var sendPopup: github.idrisokys.myl.qs.SendPopup? = null

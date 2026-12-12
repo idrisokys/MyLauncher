@@ -1,3 +1,7 @@
+[English](README.en.md) · **Türkçe** · Ekosistem: [docs/ECOSYSTEM.tr.md](docs/ECOSYSTEM.tr.md)
+
+![Ekosistem](docs/architecture-tr.png)
+
 appops set github.idrisokys.myl PROJECT_MEDIA allow
 
 ## Rust yerel kütüphanesi

@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- MyL simgesine basılı tutunca çıkan kısayolların adları -->
-    <string name="sc_gallery">Galerim</string>
-    <string name="sc_files">Dosyalarım</string>
-    <string name="sc_notes">Notlarım</string>
+    <!-- Default (English). Turkish: values-tr/strings.xml -->
+    <string name="sc_gallery">My Gallery</string>
+    <string name="sc_files">My Files</string>
+    <string name="sc_notes">My Notes</string>
+    <string name="lbl_notes">My Notes</string>
+    <string name="lbl_google_search">Search with Google</string>
+    <string name="lbl_whatsapp_share">Share via WhatsApp</string>
+    <string name="lbl_edit_image">Edit image</string>
+    <string name="lbl_files">My Files</string>
+    <string name="lbl_gallery">My Gallery</string>
+    <string name="lbl_share">Share</string>
 </resources>

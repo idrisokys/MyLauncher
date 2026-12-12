@@ -1037,7 +1037,7 @@ open class EditActivity : BaseCropActivity() {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         } catch (e: Exception) {
-            Toast.makeText(this, "Açılamadı", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, (if (java.util.Locale.getDefault().language == "tr") "Açılamadı" else "Could not open"), Toast.LENGTH_SHORT).show()
         }
     }
 

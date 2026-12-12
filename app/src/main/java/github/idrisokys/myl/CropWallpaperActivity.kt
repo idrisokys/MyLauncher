@@ -55,7 +55,7 @@ class CropWallpaperActivity : Activity() {
                 if (scale < 1f) decoder.setTargetSize((w * scale).toInt(), (h * scale).toInt())
             }
         } catch (e: Exception) {
-            Notice.showThenFinish(this, "Görsel açılamadı", true)
+            Notice.showThenFinish(this, L("Görsel açılamadı", "Could not open image"), true)
             return
         }
 
@@ -65,13 +65,13 @@ class CropWallpaperActivity : Activity() {
         cropView = CropView(this, bmp, targetW.toFloat() / targetH, dp(88))
 
         val hint = TextView(this).apply {
-            text = "Sürükle ve yakınlaştır"
+            text = L("Sürükle ve yakınlaştır", "Drag and zoom")
             setTextColor(Color.WHITE)
             textSize = 14f
             gravity = Gravity.CENTER
         }
-        val cancel = Button(this).apply { text = "İptal"; setOnClickListener { finish() } }
-        setBtn = Button(this).apply { text = "Ayarla"; setOnClickListener { apply() } }
+        val cancel = Button(this).apply { text = L("İptal", "Cancel"); setOnClickListener { finish() } }
+        setBtn = Button(this).apply { text = L("Ayarla", "Set"); setOnClickListener { apply() } }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -110,18 +110,18 @@ class CropWallpaperActivity : Activity() {
                 val out = cropView.render(targetW, targetH)
                 val wm = WallpaperManager.getInstance(app)
                 if (!wm.isWallpaperSupported || !wm.isSetWallpaperAllowed) {
-                    "Bu cihaz duvar kağıdı değiştirmeyi desteklemiyor"
+                    L("Bu cihaz duvar kağıdı değiştirmeyi desteklemiyor", "This device does not support changing the wallpaper")
                 } else {
                     try {
                         wm.setBitmap(out, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
-                        "Ana ekran ve kilit ekranı güncellendi"
+                        L("Ana ekran ve kilit ekranı güncellendi", "Home and lock screen updated")
                     } catch (e: Exception) {
                         wm.setBitmap(out, null, true, WallpaperManager.FLAG_SYSTEM)
-                        "Ana ekran güncellendi"
+                        L("Ana ekran güncellendi", "Home screen updated")
                     }
                 }
             } catch (e: Exception) {
-                "Duvar kağıdı ayarlanamadı"
+                L("Duvar kağıdı ayarlanamadı", "Could not set wallpaper")
             }
             runOnUiThread {
                 Notice.showThenFinish(this, msg, true)

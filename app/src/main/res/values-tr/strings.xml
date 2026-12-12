@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Türkçe -->
+    <string name="sc_gallery">Galerim</string>
+    <string name="sc_files">Dosyalarım</string>
+    <string name="sc_notes">Notlarım</string>
+    <string name="lbl_notes">Notlarım</string>
+    <string name="lbl_google_search">Google ile ara</string>
+    <string name="lbl_whatsapp_share">WhatsApp ile paylaş</string>
+    <string name="lbl_edit_image">Resmi Editle</string>
+    <string name="lbl_files">Dosyalarım</string>
+    <string name="lbl_gallery">Galerim</string>
+    <string name="lbl_share">Paylaş</string>
+</resources>

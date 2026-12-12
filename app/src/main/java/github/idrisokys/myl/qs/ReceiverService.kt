@@ -1,5 +1,7 @@
 package github.idrisokys.myl.qs
 
+import github.idrisokys.myl.L
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -68,7 +70,7 @@ class ReceiverService : Service() {
         // Önce ön plan bildirimi: startForegroundService sonrası 5 sn içinde startForeground çağrılmazsa sistem uygulamayı çökertir.
         // Zorunlu minimum: sessiz, en düşük öncelikli, yazısız bildirim
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel("qs_run", "Hızlı Paylaş", NotificationManager.IMPORTANCE_MIN).apply {
+            NotificationChannel("qs_run", L("Hızlı Paylaş", "Quick Share"), NotificationManager.IMPORTANCE_MIN).apply {
                 setSound(null, null); enableVibration(false); setShowBadge(false)
             })
         val n = Notification.Builder(this, "qs_run").setSmallIcon(R.drawable.ic_qs_tile).setOngoing(true).build()

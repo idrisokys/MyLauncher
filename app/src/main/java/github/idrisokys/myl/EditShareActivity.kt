@@ -23,11 +23,11 @@ class EditShareActivity : Activity() {
         val uri: Uri? = intent.data ?: if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
+        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, L("Resim bulunamadı", "Image not found"), false); return }
 
         val type = try { contentResolver.getType(uri) } catch (e: Exception) { null }
         if (type != null && type.startsWith("image/") && type !in editable) {
-            Notice.showThenFinish(this, "Bu resim türü düzenlenemez (jpg, png, webp)", false)
+            Notice.showThenFinish(this, L("Bu resim türü düzenlenemez (jpg, png, webp)", "This image type cannot be edited (jpg, png, webp)"), false)
             return
         }
         try {
@@ -35,7 +35,7 @@ class EditShareActivity : Activity() {
             startActivity(EditActivity.newIntent(this, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             finish()
         } catch (e: Throwable) {
-            Notice.showThenFinish(this, "Düzenleyici açılamadı", false)
+            Notice.showThenFinish(this, L("Düzenleyici açılamadı", "Could not open editor"), false)
         }
     }
 }

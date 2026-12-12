@@ -1,5 +1,7 @@
 package github.idrisokys.myl.common
 
+import github.idrisokys.myl.L
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -47,7 +49,7 @@ object LensSearch {
                 val b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
                 val action = "https://www.google.com/searchbyimage/upload"
                 val html = "<!doctype html><html><head><meta charset=utf-8><meta name=referrer content=no-referrer><meta name=viewport content='width=device-width,initial-scale=1'></head>" +
-                    "<body style='font-family:sans-serif;text-align:center;padding-top:30vh;color:#555'>Google Lens açılıyor…" +
+                    "<body style='font-family:sans-serif;text-align:center;padding-top:30vh;color:#555'>${L("Google Lens açılıyor…", "Opening Google Lens…")}" +
                     "<form id=f method=post enctype='multipart/form-data' action='$action'><input type=file name=encoded_image id=i><input type=hidden name=image_content value=''></form>" +
                     "<script>var b=atob('$b64');var a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);" +
                     "var dt=new DataTransfer();dt.items.add(new File([a],'image.jpg',{type:'image/jpeg'}));" +
@@ -63,7 +65,7 @@ object LensSearch {
                     try {
                         app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port/$token"))
                             .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (e: Exception) { Notice.show(app, "Tarayıcı açılamadı", false) }
+                    } catch (e: Exception) { Notice.show(app, L("Tarayıcı açılamadı", "Could not open browser"), false) }
                 }
                 var served = false
                 while (!served) {
@@ -82,7 +84,7 @@ object LensSearch {
                     } catch (e: Exception) {} finally { try { c.close() } catch (e: Exception) {} }
                 }
             } catch (e: Exception) {
-                ui.post { Notice.show(app, "Lens açılamadı", false) }
+                ui.post { Notice.show(app, L("Lens açılamadı", "Could not open Lens"), false) }
             } finally { try { server?.close() } catch (e: Exception) {} }
         }.start()
     }

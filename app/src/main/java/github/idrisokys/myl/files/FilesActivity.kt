@@ -73,7 +73,7 @@ open class FilesActivity : Activity() {
         crumbS = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; visibility = View.GONE; addView(crumbL, -2, -1) }
         editV = ImageView(this).apply {
             setImageDrawable(Icons.editMode()); setPadding(dp(8), dp(8), dp(8), dp(8)); visibility = View.GONE
-            contentDescription = "Seçim modu"
+            contentDescription = L("Seçim modu", "Selection mode")
             setOnClickListener { toggleEditMode() }
             // Basılı tutunca: seçim modunu açar ve tümünü seçer; hepsi zaten seçiliyse seçimi temizler
             setOnLongClickListener {
@@ -85,7 +85,7 @@ open class FilesActivity : Activity() {
         }
         closeV = ImageView(this).apply {
             setImageDrawable(Icons.close()); setColorFilter(Color.WHITE); setPadding(dp(8), dp(8), dp(8), dp(8)); visibility = View.GONE
-            contentDescription = "Seçimi kapat"
+            contentDescription = L("Seçimi kapat", "Close selection")
             setOnClickListener { sel.clear(); editMode = false; refresh(true) }
         }
         searchV = ImageView(this).apply {
@@ -149,7 +149,7 @@ open class FilesActivity : Activity() {
         i.removeExtra(EXTRA_PATH)
         val d = File(p)
         if (d.isDirectory) { pendingShare = null; picking = false; browse(d) }
-        else Notice.show(this, "Klasör bulunamadı: ${d.name}", false, error = true)
+        else Notice.show(this, L("Klasör bulunamadı: ${d.name}", "Folder not found: ${d.name}"), false, error = true)
     }
 
     private fun hasPerm() = StoragePerm.has(this)
@@ -202,7 +202,7 @@ open class FilesActivity : Activity() {
     private fun home() {
         searchGen++; closeSearch(false)
         cur = null; list = null; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
-        chrome("Dosyalarım")
+        chrome(L("Dosyalarım", "My Files"))
         val g = GridLayout(this).apply { columnCount = 3; setPadding(dp(6), dp(16), dp(6), dp(16)) }
         fun tile(ic: String, name: String, sub: String, click: () -> Unit, long: (() -> Unit)? = null, res: Drawable? = null, dashed: Boolean = false, big: Boolean = false) {
             val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(2), dp(8), dp(2), dp(12)) }
@@ -225,14 +225,14 @@ open class FilesActivity : Activity() {
             if (long != null) t.setOnLongClickListener { long(); true }
             g.addView(t, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
-        tile("", "Ana bellek", "", { browse(root) }, null, Icons.homeColor())
-        tile("📥", "İndirilenler", "", { browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) }, null, Icons.folder())
+        tile("", L("Ana bellek", "Internal storage"), "", { browse(root) }, null, Icons.homeColor())
+        tile("📥", L("İndirilenler", "Downloads"), "", { browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) }, null, Icons.folder())
         pinList().filter { it.exists() }.forEach { f ->
             tile("", f.name, "", {
                 if (f.isDirectory) browse(f) else openAny(f)
             }, {
                 savePins(pinList().filter { it.path != f.path })
-                Notice.show(this, "Sabitleme kaldırıldı: ${f.name}", false, error = false); home()
+                Notice.show(this, L("Sabitleme kaldırıldı: ${f.name}", "Unpinned: ${f.name}"), false, error = false); home()
             }, if (f.isDirectory) Icons.folder() else Icons.file())
         }
         body.addView(ScrollView(this).apply { addView(g) })
@@ -247,7 +247,7 @@ open class FilesActivity : Activity() {
         val l = pinList().toMutableList(); var n = 0
         x.forEach { f -> if (l.none { it.path == f.path }) { l.add(f); n++ } }
         savePins(l); sel.clear(); editMode = false
-        Notice.show(this, if (n > 0) "$n öğe Dosyalarım ana ekranına iğnelendi" else "Zaten ana ekranda iğneli", false, error = n <= 0)
+        Notice.show(this, if (n > 0) L("$n öğe Dosyalarım ana ekranına iğnelendi", "$n items pinned to the My Files home screen") else L("Zaten ana ekranda iğneli", "Already pinned to the home screen"), false, error = n <= 0)
         refresh()
     }
 
@@ -296,7 +296,7 @@ open class FilesActivity : Activity() {
     private var curAdapter: BaseAdapter? = null
 
     private fun updateChrome() {
-        chrome(if (editMode) "${sel.size} seçili" else if (list != null) listTitle else if (cur == root) "Ana bellek" else cur?.name ?: "", cur != null && list == null && !editMode)
+        chrome(if (editMode) L("${sel.size} seçili", "${sel.size} selected") else if (list != null) listTitle else if (cur == root) L("Ana bellek", "Internal storage") else cur?.name ?: "", cur != null && list == null && !editMode)
     }
 
     /** Seçim değişince listeyi yeniden kurmadan yerinde günceller (kaydırma bozulmaz, titreme olmaz). */
@@ -329,7 +329,7 @@ open class FilesActivity : Activity() {
             val subTexts = ArrayList<String>(l.size); val dateTexts = ArrayList<String>(l.size)
             l.forEach { f ->
                 val m = mm?.get(f.name)
-                subTexts.add(if (m?.isDir ?: f.isDirectory) "${m?.children ?: (f.list()?.size ?: 0)} öğe" else sz(m?.size ?: f.length()))
+                subTexts.add(if (m?.isDir ?: f.isDirectory) L("${m?.children ?: (f.list()?.size ?: 0)} öğe", "${m?.children ?: (f.list()?.size ?: 0)} items") else sz(m?.size ?: f.length()))
                 dateTexts.add(fmt.format(Date(m?.mtime ?: f.lastModified())))
             }
             runOnUiThread {
@@ -377,7 +377,7 @@ open class FilesActivity : Activity() {
                     row.addView(ImageView(this@FilesActivity).apply {
                         // Sabitlenmiş öğe: üç nokta koyu kırmızı
                         setImageDrawable(Icons.more()); setColorFilter(if (f.path in topPinSet) PINNED_RED else Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10))
-                        contentDescription = "Menü"
+                        contentDescription = L("Menü", "Menu")
                         setOnClickListener { itemMenu(f, it) }
                     }, LinearLayout.LayoutParams(dp(48), dp(48)))
                 }
@@ -410,13 +410,13 @@ open class FilesActivity : Activity() {
         val dot = f.name.lastIndexOf('.')
         val ext = if (f.isFile && dot > 0) f.name.substring(dot) else ""
         val baseName = if (ext.isEmpty()) f.name else f.name.substring(0, dot)
-        promptText("Yeni ad", baseName) { n ->
+        promptText(L("Yeni ad", "New name"), baseName) { n ->
             val name = n.trim() + ext
             if (n.trim().isEmpty() || name == f.name) return@promptText
-            if (name.contains('/')) { Notice.show(this, "Ad '/' içeremez", false); return@promptText }
+            if (name.contains('/')) { Notice.show(this, L("Ad '/' içeremez", "Name cannot contain '/'"), false); return@promptText }
             val t = File(f.parentFile, name)
-            if (t.exists()) { Notice.show(this, "Bu adda bir öğe zaten var", false); return@promptText }
-            if (!f.renameTo(t)) { Notice.show(this, "Yeniden adlandırılamadı", false); return@promptText }
+            if (t.exists()) { Notice.show(this, L("Bu adda bir öğe zaten var", "An item with this name already exists"), false); return@promptText }
+            if (!f.renameTo(t)) { Notice.show(this, L("Yeniden adlandırılamadı", "Could not rename"), false); return@promptText }
             try { MediaScannerConnection.scanFile(this, arrayOf(f.path, t.path), null, null) } catch (e: Exception) {}
             val lp = topPins()
             if (f.path in lp) prefs.edit().putStringSet("lpins", (lp - f.path + t.path)).apply()
@@ -496,13 +496,13 @@ open class FilesActivity : Activity() {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
         // Sıra: Yeni klasör, Sil, Taşı, Paylaş, Ziple, Sabitle, İğnele
-        pm.menu.add(0, 4, 0, "Yeni klasör")
-        pm.menu.add(0, 3, 1, "Sil")
-        pm.menu.add(0, 1, 2, "Taşı")
-        pm.menu.add(0, 2, 3, "Paylaş")
-        pm.menu.add(0, 7, 4, "Ziple")
-        pm.menu.add(0, 5, 5, if (targets.all { it.path in topPins() }) "Sabiti kaldır" else "Sabitle")
-        pm.menu.add(0, 6, 6, "İğnele")
+        pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
+        pm.menu.add(0, 3, 1, L("Sil", "Delete"))
+        pm.menu.add(0, 1, 2, L("Taşı", "Move"))
+        pm.menu.add(0, 2, 3, L("Paylaş", "Share"))
+        pm.menu.add(0, 7, 4, L("Ziple", "Zip"))
+        pm.menu.add(0, 5, 5, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
+        pm.menu.add(0, 6, 6, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 5 -> toggleTopPin(targets)
@@ -520,7 +520,7 @@ open class FilesActivity : Activity() {
 
     private fun moveItems(x: List<File>) {
         clip = x; cut = true; sel.clear(); editMode = false; refresh()
-        Notice.show(this, "Hedef klasöre gidip Yapıştır'a basın", false)
+        Notice.show(this, L("Hedef klasöre gidip Yapıştır'a basın", "Go to the target folder and tap Paste"), false)
     }
 
     /** "Sil": öğeleri silmez, ana dizindeki gizli .onemsiz klasörüne taşır. .onemsiz içindekiler onayla kalıcı silinir. */
@@ -536,15 +536,15 @@ open class FilesActivity : Activity() {
         }
         fun purgeAsk() {
             if (purge.isEmpty() || isFinishing || isDestroyed) return
-            AlertDialog.Builder(this).setMessage("${purge.size} öğe kalıcı olarak silinsin mi?").setPositiveButton("Sil") { _, _ ->
-                Thread { purge.forEach { it.deleteRecursively() }; runOnUiThread { done("${purge.size} öğe silindi") } }.start()
-            }.setNegativeButton("İptal", null).show()
+            AlertDialog.Builder(this).setMessage(L("${purge.size} öğe kalıcı olarak silinsin mi?", "Permanently delete ${purge.size} items?")).setPositiveButton(L("Sil", "Delete")) { _, _ ->
+                Thread { purge.forEach { it.deleteRecursively() }; runOnUiThread { done(L("${purge.size} öğe silindi", "${purge.size} items deleted")) } }.start()
+            }.setNegativeButton(L("İptal", "Cancel"), null).show()
         }
         if (soft.isEmpty()) { done(""); purgeAsk(); return }
         Thread {
             val n = soft.count { moveToOnemsiz(it) }
             runOnUiThread {
-                done(if (n == soft.size) "$n öğe .onemsiz klasörüne taşındı" else "$n/${soft.size} öğe .onemsiz klasörüne taşınabildi")
+                done(if (n == soft.size) L("$n öğe .onemsiz klasörüne taşındı", "$n items moved to .onemsiz") else L("$n/${soft.size} öğe .onemsiz klasörüne taşınabildi", "$n/${soft.size} items could be moved to .onemsiz"))
                 purgeAsk()
             }
         }.start()
@@ -553,9 +553,9 @@ open class FilesActivity : Activity() {
     private fun pasteBar(): View {
         val b = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(0xFF2A2A2A.toInt()); setPadding(dp(16), 0, dp(8), 0) }
         b.addView(ImageView(this).apply { setImageDrawable(Icons.paste()); setColorFilter(Color.WHITE) }, dp(24), dp(24))
-        b.addView(tv("Buraya ${if (cut) "taşı" else "kopyala"} (${clip.size})", 15f, Color.WHITE).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        b.addView(tv(if (cut) L("Buraya taşı (${clip.size})", "Move here (${clip.size})") else L("Buraya kopyala (${clip.size})", "Copy here (${clip.size})"), 15f, Color.WHITE).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
         b.setOnClickListener { paste() }
-        b.addView(ImageView(this).apply { setImageDrawable(Icons.newFolder()); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Yeni klasör"; setOnClickListener { newFolder() } }, dp(44), dp(44))
+        b.addView(ImageView(this).apply { setImageDrawable(Icons.newFolder()); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = L("Yeni klasör", "New folder"); setOnClickListener { newFolder() } }, dp(44), dp(44))
         b.addView(ImageView(this).apply { setImageDrawable(Icons.close()); setColorFilter(0xFFBBBBBB.toInt()); setPadding(dp(10), dp(10), dp(10), dp(10)); setOnClickListener { clip = listOf(); refresh() } }, dp(44), dp(44))
         return b
     }
@@ -563,12 +563,12 @@ open class FilesActivity : Activity() {
     /** Şu an açık olan klasörde yeni klasör oluşturur. */
     private fun newFolder(base: File? = null) {
         val d = base ?: cur
-        if (d == null || (base == null && list != null)) { Notice.show(this, "Yeni klasör için bir klasörün içine girin", false); return }
-        promptText("Yeni klasör", "Yeni klasör") { n ->
+        if (d == null || (base == null && list != null)) { Notice.show(this, L("Yeni klasör için bir klasörün içine girin", "Open a folder to create a new folder"), false); return }
+        promptText(L("Yeni klasör", "New folder"), L("Yeni klasör", "New folder")) { n ->
             val name = n.replace("/", "_")
             if (name.isNotEmpty()) {
                 val t = uniqueFile(d, name)
-                if (t.mkdirs()) refresh(true) else Notice.show(this, "Klasör oluşturulamadı", false)
+                if (t.mkdirs()) refresh(true) else Notice.show(this, L("Klasör oluşturulamadı", "Could not create folder"), false)
             }
         }
     }
@@ -576,7 +576,7 @@ open class FilesActivity : Activity() {
     private fun unzip(z: File) {
         val parent = z.parentFile ?: return
         val dest = uniqueFile(parent, z.nameWithoutExtension)
-        Notice.show(this, "Çıkarılıyor…", false)
+        Notice.show(this, L("Çıkarılıyor…", "Extracting…"), false)
         Thread {
             var ok = true
             var noSpace = false
@@ -602,7 +602,7 @@ open class FilesActivity : Activity() {
                 }
             } catch (e: Exception) { ok = false; dest.deleteRecursively() }
             runOnUiThread {
-                Notice.show(this, if (ok) "Çıkarıldı: ${dest.name}" else if (noSpace) "Yeterli boş alan yok" else "Zip açılamadı", true, error = !ok)
+                Notice.show(this, if (ok) L("Çıkarıldı: ${dest.name}", "Extracted: ${dest.name}") else if (noSpace) L("Yeterli boş alan yok", "Not enough free space") else L("Zip açılamadı", "Could not open zip"), true, error = !ok)
                 if (list != null) list = list!! + (if (ok) listOf(dest) else emptyList())
                 refresh()
             }
@@ -613,7 +613,7 @@ open class FilesActivity : Activity() {
     private fun zipItems(x: List<File>) {
         if (x.isEmpty()) return
         val parent = x[0].parentFile ?: return
-        if (!parent.canWrite()) { Notice.show(this, "Bu klasöre yazılamıyor", false); return }
+        if (!parent.canWrite()) { Notice.show(this, L("Bu klasöre yazılamıyor", "Cannot write to this folder"), false); return }
         val base = when {
             x.size == 1 -> if (x[0].isDirectory) x[0].name else x[0].nameWithoutExtension
             x.all { it.parentFile == parent } && parent.path != root.path -> parent.name
@@ -621,7 +621,7 @@ open class FilesActivity : Activity() {
         }.ifEmpty { "Arsiv" }
         val dest = uniqueFile(parent, "$base.zip")
         sel.clear(); editMode = false; refresh(true)
-        Notice.show(this, "Ziplenyor…", false)
+        Notice.show(this, L("Ziplenyor…", "Zipping…"), false)
         Thread {
             var ok = true
             try {
@@ -646,7 +646,7 @@ open class FilesActivity : Activity() {
                 }
             } catch (e: Exception) { ok = false; try { dest.delete() } catch (t: Exception) {} }
             runOnUiThread {
-                Notice.show(this, if (ok) "Ziplendi: ${dest.name}" else "Zip oluşturulamadı", true, error = !ok)
+                Notice.show(this, if (ok) L("Ziplendi: ${dest.name}", "Zipped: ${dest.name}") else L("Zip oluşturulamadı", "Could not create zip"), true, error = !ok)
                 if (ok) {
                     if (list != null) list = list!! + dest
                     try { MediaScannerConnection.scanFile(this, arrayOf(dest.path), null, null) } catch (e: Exception) {}
@@ -687,19 +687,19 @@ open class FilesActivity : Activity() {
     /** APK'ya dokununca yükleme ekranını açar; "bilinmeyen kaynak" izni yoksa önce o ayar açılır. */
     private fun installApk(f: File) {
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            Notice.show(this, "Önce bu uygulamaya yükleme izni verin, sonra APK'ya tekrar dokunun", true)
+            Notice.show(this, L("Önce bu uygulamaya yükleme izni verin, sonra APK'ya tekrar dokunun", "Allow this app to install packages first, then tap the APK again"), true)
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
         try {
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(f), "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        } catch (e: ActivityNotFoundException) { Notice.show(this, "Yükleyici bulunamadı", false) }
+        } catch (e: ActivityNotFoundException) { Notice.show(this, L("Yükleyici bulunamadı", "Installer not found"), false) }
     }
 
     private fun open(f: File) {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
         try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(f), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
-        catch (e: ActivityNotFoundException) { Notice.show(this, "Açacak uygulama yok", false) }
+        catch (e: ActivityNotFoundException) { Notice.show(this, L("Açacak uygulama yok", "No app can open this"), false) }
     }
 
     /** "Paylaş": Notlarım ile aynı — seçili dosyalar Hızlı Paylaş ile paylaşıma açık cihazlara gönderilir; klasörler gönderilemez. */
@@ -743,7 +743,7 @@ open class FilesActivity : Activity() {
             }
             runOnUiThread {
                 refresh()
-                if (failed > 0 && !isFinishing && !isDestroyed) Notice.show(this, "$failed öğe yapıştırılamadı", true, error = true)
+                if (failed > 0 && !isFinishing && !isDestroyed) Notice.show(this, L("$failed öğe yapıştırılamadı", "Could not paste $failed items"), true, error = true)
             }
         }.start()
     }
@@ -777,16 +777,16 @@ open class FilesActivity : Activity() {
         return pickMime.any { p -> if (p.endsWith("/*")) t.startsWith(p.dropLast(1)) else t == p }
     }
 
-    private fun pickText() = if (pickMulti) "Seç (${sel.size})" else "Bir dosya seçin"
+    private fun pickText() = if (pickMulti) L("Seç (${sel.size})", "Select (${sel.size})") else L("Bir dosya seçin", "Select a file")
 
     private fun pickTap(f: File) {
-        if (!pickAllowed(f)) { Notice.show(this, "Bu dosya türü seçilemez", false); return }
+        if (!pickAllowed(f)) { Notice.show(this, L("Bu dosya türü seçilemez", "This file type cannot be selected"), false); return }
         if (pickMulti) toggle(f) else finishPick(listOf(f))
     }
 
     private fun finishPick(files: List<File>) {
         val ok = files.filter { it.isFile }
-        if (ok.isEmpty()) { Notice.show(this, "Önce bir dosya seçin", false); return }
+        if (ok.isEmpty()) { Notice.show(this, L("Önce bir dosya seçin", "Select a file first"), false); return }
         val uris = ok.map { uri(it) }
         val r = Intent().setData(uris[0]).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val cd = ClipData.newUri(contentResolver, "dosya", uris[0])
@@ -802,7 +802,7 @@ open class FilesActivity : Activity() {
         val t = tv(pickText(), 15f, Color.WHITE); pickCountV = t
         b.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         if (pickMime.isEmpty() || pickMime.any { it.startsWith("image/") || it.startsWith("video/") })
-            b.addView(tv("Galerim", 15f, 0xFF4FA3F0.toInt()).apply {
+            b.addView(tv(L("Galerim", "My Gallery"), 15f, 0xFF4FA3F0.toInt()).apply {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 setOnClickListener {
                     // Sistem seçicisinin intent'i FORWARD_RESULT gibi bayraklar taşır (startActivityForResult'ta hata verir): bayraksız yeni intent kur
@@ -813,10 +813,10 @@ open class FilesActivity : Activity() {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pickMulti)
                         intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.let { putExtra(Intent.EXTRA_MIME_TYPES, it) }
                     }
-                    try { startActivityForResult(gi, REQ_GALLERY_PICK) } catch (e: Exception) { Notice.show(this@FilesActivity, "Galerim açılamadı", false) }
+                    try { startActivityForResult(gi, REQ_GALLERY_PICK) } catch (e: Exception) { Notice.show(this@FilesActivity, L("Galerim açılamadı", "Could not open My Gallery"), false) }
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-        if (pickMulti) b.addView(NoticeIcon(this, true).apply { contentDescription = "Seç"; setOnClickListener { finishPick(sel.toList()) } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+        if (pickMulti) b.addView(NoticeIcon(this, true).apply { contentDescription = L("Seç", "Select"); setOnClickListener { finishPick(sel.toList()) } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
         return b
     }
 
@@ -831,7 +831,7 @@ open class FilesActivity : Activity() {
         } catch (e: Exception) {}
         i.clipData?.let { cd -> for (k in 0 until cd.itemCount) cd.getItemAt(k).uri?.let { us.add(it) } }
         us.retainAll { isAcceptableIncomingUri(this, it) }   // file:// ve bilinmeyen şemalar dışarıdan kabul edilmez
-        if (us.isEmpty()) { Notice.show(this, "Paylaşılan dosya bulunamadı", false); return }
+        if (us.isEmpty()) { Notice.show(this, L("Paylaşılan dosya bulunamadı", "Shared file not found"), false); return }
         pendingShare = us.toList()
         picking = true; list = null; sel.clear(); editMode = false
         val last = File(prefs.getString("lastSave", null) ?: "")
@@ -848,19 +848,19 @@ open class FilesActivity : Activity() {
         b.addView(tv("Buraya kaydet ($n)", 15f, Color.WHITE).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
         b.setOnClickListener { saveShared(cur ?: root) }
         b.addView(ImageView(this).apply {
-            setImageDrawable(Icons.newFolder()); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Yeni klasör"
+            setImageDrawable(Icons.newFolder()); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = L("Yeni klasör", "New folder")
             setOnClickListener {
                 val d = cur ?: root
-                promptText("Yeni klasör", "") { nm ->
+                promptText(L("Yeni klasör", "New folder"), "") { nm ->
                     val safe = nm.replace('/', '_').replace('\\', '_').trim()
                     if (safe.isEmpty() || safe == "." || safe == "..") return@promptText
                     val nd = File(d, safe)
-                    if (nd.isDirectory || nd.mkdirs()) browse(nd) else Notice.show(this@FilesActivity, "Klasör oluşturulamadı", false)
+                    if (nd.isDirectory || nd.mkdirs()) browse(nd) else Notice.show(this@FilesActivity, L("Klasör oluşturulamadı", "Could not create folder"), false)
                 }
             }
         }, dp(44), dp(44))
         b.addView(ImageView(this).apply {
-            setImageDrawable(Icons.close()); setColorFilter(0xFFBBBBBB.toInt()); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "İptal"
+            setImageDrawable(Icons.close()); setColorFilter(0xFFBBBBBB.toInt()); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = L("İptal", "Cancel")
             setOnClickListener { cancelShare() }
         }, dp(44), dp(44))
         return b
@@ -883,10 +883,10 @@ open class FilesActivity : Activity() {
 
     private fun saveShared(dest: File) {
         val us = pendingShare ?: return
-        if (!dest.isDirectory || !dest.canWrite()) { Notice.show(this, "Bu klasöre yazılamıyor", false); return }
+        if (!dest.isDirectory || !dest.canWrite()) { Notice.show(this, L("Bu klasöre yazılamıyor", "Cannot write to this folder"), false); return }
         pendingShare = null; picking = false
         prefs.edit().putString("lastSave", dest.path).apply()
-        Notice.show(this, "Kaydediliyor…", false)
+        Notice.show(this, L("Kaydediliyor…", "Saving…"), false)
         Thread {
             val saved = ArrayList<String>()
             us.forEach { u ->
@@ -901,7 +901,7 @@ open class FilesActivity : Activity() {
             runOnUiThread {
                 val msg = when {
                     saved.isEmpty() -> "Dosya kaydedilemedi"
-                    saved.size == us.size -> "${saved.size} dosya ${dest.name} klasörüne kaydedildi"
+                    saved.size == us.size -> L("${saved.size} dosya ${dest.name} klasörüne kaydedildi", "${saved.size} files saved to ${dest.name}")
                     else -> "${saved.size}/${us.size} dosya kaydedildi"
                 }
                 Notice.show(this, msg, true)

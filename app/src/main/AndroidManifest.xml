@@ -57,7 +57,7 @@
         <activity
             android:name=".NotesActivity"
             android:exported="false"
-            android:label="Notlarım"
+            android:label="@string/lbl_notes"
             android:theme="@style/NotesTheme"
             android:launchMode="singleTask"
             android:taskAffinity="github.idrisokys.myl.notes"
@@ -67,7 +67,7 @@
         <activity
             android:name=".ShareActivity"
             android:exported="true"
-            android:label="Notlarım"
+            android:label="@string/lbl_notes"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/ShareTheme">
@@ -91,7 +91,7 @@
         <activity
             android:name=".GoogleSearchActivity"
             android:exported="true"
-            android:label="Google ile ara"
+            android:label="@string/lbl_google_search"
             android:icon="@mipmap/ic_gsearch"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -110,7 +110,7 @@
         <activity
             android:name=".WhatsappShareActivity"
             android:exported="true"
-            android:label="WhatsApp ile paylaş"
+            android:label="@string/lbl_whatsapp_share"
             android:icon="@mipmap/ic_wa"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -129,7 +129,7 @@
         <activity
             android:name=".EditShareActivity"
             android:exported="true"
-            android:label="Resmi Editle"
+            android:label="@string/lbl_edit_image"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/ShareTheme">
@@ -202,7 +202,7 @@
         <activity
             android:name=".files.FilesActivity"
             android:exported="true"
-            android:label="Dosyalarım"
+            android:label="@string/lbl_files"
             android:theme="@style/DeviceTheme"
             android:launchMode="singleTask"
             android:taskAffinity="github.idrisokys.myl.files">
@@ -211,7 +211,7 @@
         <activity
             android:name=".files.FilesPickActivity"
             android:exported="true"
-            android:label="Dosyalarım"
+            android:label="@string/lbl_files"
             android:theme="@style/DeviceTheme">
             <intent-filter>
                 <action android:name="android.intent.action.GET_CONTENT" />
@@ -231,7 +231,7 @@
         <activity
             android:name=".gallery.GalleryPickActivity"
             android:exported="true"
-            android:label="Galerim"
+            android:label="@string/lbl_gallery"
             android:theme="@style/DeviceTheme"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
@@ -278,7 +278,7 @@
         <activity
             android:name=".gallery.GalleryViewActivity"
             android:exported="true"
-            android:label="Galerim"
+            android:label="@string/lbl_gallery"
             android:theme="@style/DeviceTheme"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
@@ -311,7 +311,7 @@
         <activity
             android:name=".gallery.GalleryActivity"
             android:exported="false"
-            android:label="Galerim"
+            android:label="@string/lbl_gallery"
             android:theme="@style/DeviceTheme"
             android:launchMode="singleTask"
             android:taskAffinity="github.idrisokys.myl.gallery"
@@ -346,7 +346,7 @@
         <activity
             android:name=".qs.MylShareActivity"
             android:exported="true"
-            android:label="Paylaş"
+            android:label="@string/lbl_share"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/ShareTheme">

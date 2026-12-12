@@ -18,7 +18,7 @@ class LensShareActivity : Activity() {
         val uri: Uri? = intent.data ?: if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, "Resim bulunamadı", false); return }
+        if (uri == null || !isAcceptableIncomingUri(this, uri)) { Notice.showThenFinish(this, L("Resim bulunamadı", "Image not found"), false); return }
         val cr = contentResolver
         LensSearch.start(this) { cr.openInputStream(uri) }
         finish()

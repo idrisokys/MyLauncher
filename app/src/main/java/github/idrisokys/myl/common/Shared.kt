@@ -1,5 +1,7 @@
 package github.idrisokys.myl.common
 
+import github.idrisokys.myl.L
+
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -154,7 +156,7 @@ fun isAcceptableIncomingUri(c: Context, u: Uri): Boolean = when (u.scheme?.lower
 /** Tek satırlık metin girişi diyaloğu. */
 fun Activity.promptText(title: String, init: String, ok: (String) -> Unit) {
     val e = EditText(this).apply { setText(init); setSingleLine() }
-    AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("Tamam") { _, _ -> ok(e.text.toString().trim()) }.setNegativeButton("İptal", null).show()
+    AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton(L("Tamam", "OK")) { _, _ -> ok(e.text.toString().trim()) }.setNegativeButton(L("İptal", "Cancel"), null).show()
 }
 
 /**
@@ -205,13 +207,15 @@ object Notice {
     /** Mesaj bir hata / sorun / uyarı mı? (kırmızı) Değilse işlem tamamlanmıştır (yeşil). */
     private fun isError(msg: String): Boolean {
         val m = msg.lowercase(java.util.Locale("tr", "TR"))
+        val m2 = msg.lowercase(java.util.Locale.ROOT)   // İngilizce metinde "I" → "ı" olmasın
         val bad = listOf(
             "emedi", "amadı", "emiyor", "amıyor", "emez", "amaz",          // -lamadı, -lemedi, -lanamaz ...
             "bulunamad", "yok", "zaten", "izni", "izin ", "geçersiz", "hata", "başarısız",
             "bekleyin", "girin", "seç", "içeremez", "gerekli",
-            "could not", "cannot", "can't", "not found", "no device", "nothing", "failed", "error", "too small", "invalid", "select", "first", "wait"
+            "could not", "cannot", "can't", "not found", "no device", "nothing", "failed", "error", "too small", "invalid", "select", "first", "wait",
+            "already", "required", "permission", "no number", "no app", "not enough", "not support", "no saved", "no open", "no results", "at most", "grant", "allow this"
         )
-        return bad.any { m.contains(it) }
+        return bad.any { m.contains(it) || m2.contains(it) }
     }
 
     private fun clear() {

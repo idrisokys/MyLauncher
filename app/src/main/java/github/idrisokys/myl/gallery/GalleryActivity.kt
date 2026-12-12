@@ -1,5 +1,7 @@
 package github.idrisokys.myl.gallery
 
+import github.idrisokys.myl.L
+
 import github.idrisokys.myl.common.*
 
 import android.app.Activity
@@ -98,17 +100,17 @@ open class GalleryActivity : Activity() {
         window.statusBarColor = Color.BLACK; window.navigationBarColor = bar
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val tb = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(bar); setPadding(dp(12), 0, dp(6), 0) }
-        titleV = tv("Galerim", 21f, Color.WHITE).apply { typeface = Fonts.bold(context); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        titleV = tv(L("Galerim", "My Gallery"), 21f, Color.WHITE).apply { typeface = Fonts.bold(context); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         fun ib(ic: Drawable, desc: String, vis: Int, click: () -> Unit) = ImageView(this).apply {
             setImageDrawable(ic); setColorFilter(Color.WHITE); contentDescription = desc
             setPadding(dp(9), dp(9), dp(9), dp(9)); visibility = vis; setOnClickListener { click() }
         }
-        selAllV = ib(Icons.selectAll(), "Tümünü seç", View.GONE) { selectAll() }
-        moveV = ib(Icons.move(), "Klasöre taşı", View.GONE) { moveSelected() }
-        trashV = ib(Icons.delete(), "Seçilenleri .onemsiz klasörüne taşı", View.GONE) { deleteSelected() }   // kalemin hemen solunda
-        penV = ib(Icons.rename(), "Seç", View.VISIBLE) { setSelMode(!selMode) }
+        selAllV = ib(Icons.selectAll(), L("Tümünü seç", "Select all"), View.GONE) { selectAll() }
+        moveV = ib(Icons.move(), L("Klasöre taşı", "Move to folder"), View.GONE) { moveSelected() }
+        trashV = ib(Icons.delete(), L("Seçilenleri .onemsiz klasörüne taşı", "Move selected to .onemsiz"), View.GONE) { deleteSelected() }   // kalemin hemen solunda
+        penV = ib(Icons.rename(), L("Seç", "Select"), View.VISIBLE) { setSelMode(!selMode) }
         tb.addView(titleV, LinearLayout.LayoutParams(0, -2, 1f))
-        okV = NoticeIcon(this, true).apply { visibility = View.GONE; contentDescription = "Seç"; setOnClickListener { finishPick(sel.toList()) } }
+        okV = NoticeIcon(this, true).apply { visibility = View.GONE; contentDescription = L("Seç", "Select"); setOnClickListener { finishPick(sel.toList()) } }
         for (b in listOf(selAllV, moveV, trashV, penV)) tb.addView(b, LinearLayout.LayoutParams(dp(44), dp(44)))
         tb.addView(okV, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(4); marginEnd = dp(4) })
 
@@ -185,10 +187,10 @@ open class GalleryActivity : Activity() {
         if (p != null) {
             i.removeExtra(EXTRA_FILE)
             f = File(p)
-            if (!f.isFile) { toast("Dosya bulunamadı"); return }
+            if (!f.isFile) { toast(L("Dosya bulunamadı", "File not found")); return }
         } else {
             i.data = null
-            f = resolveUri(viewUri!!) ?: run { toast("Dosya açılamadı"); if (!isFinishing) finish(); return }
+            f = resolveUri(viewUri!!) ?: run { toast(L("Dosya açılamadı", "Could not open file")); if (!isFinishing) finish(); return }
         }
         val sibs = (f.parentFile?.listFiles() ?: emptyArray<File>())
             .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase().let { e -> e in IMG || e in VID } }
@@ -265,9 +267,9 @@ open class GalleryActivity : Activity() {
 
     private fun updateEmpty() {
         emptyV.text = when {
-            !hasPerm() -> "Tüm dosyalara erişim izni gerekli"
-            !loaded -> "Yükleniyor…"
-            else -> "Görüntü veya video bulunamadı"
+            !hasPerm() -> L("Tüm dosyalara erişim izni gerekli", "All files access permission required")
+            !loaded -> L("Yükleniyor…", "Loading…")
+            else -> L("Görüntü veya video bulunamadı", "No images or videos found")
         }
     }
 
@@ -288,15 +290,15 @@ open class GalleryActivity : Activity() {
 
     private fun pickTap(f: File) {
         val vid = f.extension.lowercase() in VID
-        if ((pickType == "image" && vid) || (pickType == "video" && !vid)) { toast("Bu dosya türü seçilemez"); return }
+        if ((pickType == "image" && vid) || (pickType == "video" && !vid)) { toast(L("Bu dosya türü seçilemez", "This file type cannot be selected")); return }
         if (pickMulti) {
-            if (!sel.remove(f)) { if (sel.size >= pickMax) { toast("En fazla $pickMax seçilebilir"); return }; sel.add(f) }
+            if (!sel.remove(f)) { if (sel.size >= pickMax) { toast(L("En fazla $pickMax seçilebilir", "You can select at most $pickMax")); return }; sel.add(f) }
             selectionChanged()
         } else finishPick(listOf(f))
     }
 
     private fun finishPick(files: List<File>) {
-        if (files.isEmpty()) { toast("Önce bir resim seçin"); return }
+        if (files.isEmpty()) { toast(L("Önce bir resim seçin", "Select an image first")); return }
         val uris = files.map { uri(it) }
         val r = Intent().setData(uris[0]).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val cd = ClipData.newUri(contentResolver, "galeri", uris[0])
@@ -307,13 +309,13 @@ open class GalleryActivity : Activity() {
 
     private fun updateChrome() {
         if (pickReq) {
-            titleV.text = if (pickMulti && sel.isNotEmpty()) "${sel.size} seçili" else "Galerim"
+            titleV.text = if (pickMulti && sel.isNotEmpty()) L("${sel.size} seçili", "${sel.size} selected") else L("Galerim", "My Gallery")
             selAllV.visibility = if (pickMulti) View.VISIBLE else View.GONE
             moveV.visibility = View.GONE; trashV.visibility = View.GONE; penV.visibility = View.GONE
             okV.visibility = if (pickMulti) View.VISIBLE else View.GONE
             return
         }
-        titleV.text = if (selMode) "${sel.size} seçili" else "Galerim"
+        titleV.text = if (selMode) L("${sel.size} seçili", "${sel.size} selected") else L("Galerim", "My Gallery")
         val vis = if (selMode) View.VISIBLE else View.GONE
         selAllV.visibility = vis; moveV.visibility = vis; trashV.visibility = vis
         val a = if (sel.isEmpty()) 0.4f else 1f
@@ -338,7 +340,7 @@ open class GalleryActivity : Activity() {
 
     /** Seçilenleri onay sormadan ana dizindeki gizli .onemsiz klasörüne taşır. */
     private fun deleteSelected() {
-        if (sel.isEmpty()) { toast("Önce taşınacak resimleri seçin"); return }
+        if (sel.isEmpty()) { toast(L("Önce taşınacak resimleri seçin", "Select the images to move first")); return }
         val items = sel.toList(); sel.clear()
         Thread {
             val gone = HashSet<String>()
@@ -347,23 +349,23 @@ open class GalleryActivity : Activity() {
             runOnUiThread {
                 media = media.filter { it.path !in gone }
                 gone.forEach { thumbs.remove(it) }
-                if (gone.size < items.size) toast("${items.size - gone.size} öğe taşınamadı")
+                if (gone.size < items.size) toast(L("${items.size - gone.size} öğe taşınamadı", "Could not move ${items.size - gone.size} items"))
                 selectionChanged(); updateEmpty()
             }
         }.start()
     }
 
     private fun moveSelected() {
-        if (sel.isEmpty()) { toast("Önce taşınacak resimleri seçin"); return }
+        if (sel.isEmpty()) { toast(L("Önce taşınacak resimleri seçin", "Select the images to move first")); return }
         val items = sel.toList()
         FolderPicker(items.size) { dest -> doMove(dest, items) }
     }
 
     private fun doMove(dest: File, items: List<File>) {
-        if (!dest.isDirectory || !dest.canWrite()) { toast("Bu klasöre yazılamıyor"); return }
+        if (!dest.isDirectory || !dest.canWrite()) { toast(L("Bu klasöre yazılamıyor", "Cannot write to this folder")); return }
         prefs.edit().putString("lastDest", dest.path).apply()
         sel.clear(); selectionChanged()
-        toast("Taşınıyor…")
+        toast(L("Taşınıyor…", "Moving…"))
         Thread {
             val moved = HashMap<String, File>()
             var failed = 0
@@ -388,9 +390,9 @@ open class GalleryActivity : Activity() {
                 media = media.map { moved[it.path] ?: it }
                 moved.keys.forEach { thumbs.remove(it) }
                 toast(
-                    if (moved.isEmpty() && failed == 0) "Taşınacak öğe yok"
-                    else if (failed > 0) "${moved.size} öğe taşındı, $failed öğe taşınamadı"
-                    else "${moved.size} öğe ${dest.name} klasörüne taşındı"
+                    if (moved.isEmpty() && failed == 0) L("Taşınacak öğe yok", "Nothing to move")
+                    else if (failed > 0) L("${moved.size} öğe taşındı, $failed öğe taşınamadı", "${moved.size} items moved, $failed could not be moved")
+                    else L("${moved.size} öğe ${dest.name} klasörüne taşındı", "${moved.size} items moved to ${dest.name}")
                 )
                 selectionChanged()
             }
@@ -416,7 +418,7 @@ open class GalleryActivity : Activity() {
                 val row = LinearLayout(this@GalleryActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
                 if (hasUp() && p == 0) {
                     row.addView(ImageView(this@GalleryActivity).apply { setImageDrawable(Icons.back()); setColorFilter(0xFFBBBBBB.toInt()); rotation = 90f; setPadding(dp(10), dp(10), dp(10), dp(10)) }, dp(48), dp(48))
-                    row.addView(tv("Üst klasör", 18f, 0xFFBBBBBB.toInt()).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(tv(L("Üst klasör", "Parent folder"), 18f, 0xFFBBBBBB.toInt()).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
                 } else {
                     val f = kids[p - (if (hasUp()) 1 else 0)]
                     row.addView(ImageView(this@GalleryActivity).apply { setImageDrawable(Icons.folder()) }, dp(48), dp(48))
@@ -429,32 +431,32 @@ open class GalleryActivity : Activity() {
         fun load(d: File) {
             dir = d
             kids = (d.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") } ?: emptyList()).sortedBy { it.name.lowercase() }
-            pathV.text = if (d.path == root.path) "Ana bellek" else "Ana bellek" + d.path.removePrefix(root.path).replace("/", " › ")
-            moveB.text = "Buraya taşı ($count)"
+            pathV.text = if (d.path == root.path) L("Ana bellek", "Internal storage") else L("Ana bellek", "Internal storage") + d.path.removePrefix(root.path).replace("/", " › ")
+            moveB.text = L("Buraya taşı ($count)", "Move here ($count)")
             ad.notifyDataSetChanged()
             lv.setSelection(0)
         }
 
         fun newFolderHere() {
-            promptText("Yeni klasör", "") { n ->
+            promptText(L("Yeni klasör", "New folder"), "") { n ->
                 val safe = n.replace('/', '_').replace('\\', '_').trim()
                 if (safe.isEmpty() || safe == "." || safe == "..") return@promptText
                 val nd = File(dir, safe)
-                if (nd.isDirectory || nd.mkdirs()) load(nd) else toast("Klasör oluşturulamadı")
+                if (nd.isDirectory || nd.mkdirs()) load(nd) else toast(L("Klasör oluşturulamadı", "Could not create folder"))
             }
         }
 
         fun pick() {
-            if (!dir.canWrite()) { toast("Bu klasöre yazılamıyor"); return }
+            if (!dir.canWrite()) { toast(L("Bu klasöre yazılamıyor", "Cannot write to this folder")); return }
             dlg.dismiss(); onPick(dir)
         }
 
         init {
             val top = LinearLayout(this@GalleryActivity).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(bar); setPadding(dp(4), 0, dp(12), 0) }
-            top.addView(iconBtn(Icons.close(), "Vazgeç", 0f) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            top.addView(iconBtn(Icons.close(), L("Vazgeç", "Cancel"), 0f) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(44), dp(44)))
             top.addView(pathV, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), 0, 0, 0) })
             val bottom = LinearLayout(this@GalleryActivity).apply { setBackgroundColor(0xFF2A2A2A.toInt()); setPadding(dp(8), dp(8), dp(8), dp(8)) }
-            bottom.addView(Button(this@GalleryActivity).apply { text = "Yeni klasör"; setOnClickListener { newFolderHere() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            bottom.addView(Button(this@GalleryActivity).apply { text = L("Yeni klasör", "New folder"); setOnClickListener { newFolderHere() } }, LinearLayout.LayoutParams(0, -2, 1f))
             moveB.setOnClickListener { pick() }
             bottom.addView(moveB, LinearLayout.LayoutParams(0, -2, 1.3f))
             val rootV = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
@@ -555,17 +557,17 @@ open class GalleryActivity : Activity() {
             sel.remove(f); thumbs.remove(f.path)
             try { MediaScannerConnection.scanFile(this, arrayOf(f.path), null, null) } catch (e: Exception) {}
             gridAd?.notifyDataSetChanged(); updateChrome(); updateEmpty()
-        } else toast("Taşınamadı: ${f.name}")
+        } else toast(L("Taşınamadı: ${f.name}", "Could not move: ${f.name}"))
         return ok
     }
 
     /** Sihirli değnek: resmi temel düzenleyicide açar. Düzenleyicinin geri okuyla Galerim'e (tam ekran gezgine) dönülür. */
     private fun editFile(f: File) {
-        if (!f.exists()) { toast("Dosya bulunamadı"); return }
+        if (!f.exists()) { toast(L("Dosya bulunamadı", "File not found")); return }
         try {
             editing = f
             startActivityForResult(EditActivity.newIntent(this, Uri.fromFile(f), realFilePath = f.path), REQ_EDIT)
-        } catch (e: Throwable) { editing = null; toast("Düzenleyici açılamadı") }
+        } catch (e: Throwable) { editing = null; toast(L("Düzenleyici açılamadı", "Could not open editor")) }
     }
 
     @Deprecated("Deprecated in Java")
@@ -589,8 +591,8 @@ open class GalleryActivity : Activity() {
             val u = uri(f)
             val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             i.clipData = ClipData.newRawUri("", u)
-            startActivity(Intent.createChooser(i, "Paylaş"))
-        } catch (e: Exception) { Notice.show(this, "Paylaşılamadı", false) }
+            startActivity(Intent.createChooser(i, L("Paylaş", "Share")))
+        } catch (e: Exception) { Notice.show(this, L("Paylaşılamadı", "Could not share"), false) }
     }
 
     /** Resmi Google Lens'e gönderir (ortak kod: common/LensSearch.kt). */
@@ -677,7 +679,7 @@ open class GalleryActivity : Activity() {
                 override fun onRenderedFirstFrame() { if (active && !dead) img.visibility = View.GONE }
                 override fun onPlaybackStateChanged(st: Int) { if (st == Player.STATE_ENDED) play.visibility = View.VISIBLE }
                 override fun onPlayerError(e: PlaybackException) {
-                    Notice.show(this@GalleryActivity, "Video oynatılamadı (donanım codec'i yok)", false)
+                    Notice.show(this@GalleryActivity, L("Video oynatılamadı (donanım codec'i yok)", "Could not play video (no hardware codec)"), false)
                     img.visibility = View.VISIBLE
                 }
             })
@@ -756,9 +758,9 @@ open class GalleryActivity : Activity() {
         val pager = ViewPager(this@GalleryActivity)
         val nameV = tv("", 16f, Color.WHITE).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; typeface = Fonts.bold(context) }
         val countV = tv("", 12f, 0xFFAAAAAA.toInt())
-        val trashB = iconBtn(Icons.delete(), "Sil (.onemsiz klasörüne taşı)", 0f) { if (data.isNotEmpty()) delFile(data[cur]) }
-        val lensB = iconBtn(Icons.lens(), "Google Lens", 0f) { if (data.isNotEmpty()) lensSearch(data[cur]) }
-        val editB = iconBtn(Icons.magic(), "Düzenle", 0f) { if (data.isNotEmpty()) editFile(data[cur]) }
+        val trashB = iconBtn(Icons.delete(), L("Sil (.onemsiz klasörüne taşı)", "Delete (move to .onemsiz)"), 0f) { if (data.isNotEmpty()) delFile(data[cur]) }
+        val lensB = iconBtn(Icons.lens(), L("Google Lens", "Google Lens"), 0f) { if (data.isNotEmpty()) lensSearch(data[cur]) }
+        val editB = iconBtn(Icons.magic(), L("Düzenle", "Edit"), 0f) { if (data.isNotEmpty()) editFile(data[cur]) }
 
         val adapter = object : PagerAdapter() {
             override fun getCount() = data.size
@@ -807,14 +809,14 @@ open class GalleryActivity : Activity() {
 
         init {
             val top = LinearLayout(this@GalleryActivity).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(bar); setPadding(dp(4), 0, dp(4), 0) }
-            top.addView(iconBtn(Icons.back(), "Geri", 0f) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            top.addView(iconBtn(Icons.back(), L("Geri", "Back"), 0f) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(44), dp(44)))
             val col = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
             col.addView(nameV); col.addView(countV)
             top.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
             top.addView(trashB, LinearLayout.LayoutParams(dp(44), dp(44)))   // arama (Lens) butonunun hemen solunda
             top.addView(lensB, LinearLayout.LayoutParams(dp(44), dp(44)))
             top.addView(editB, LinearLayout.LayoutParams(dp(44), dp(44)))   // Paylaş'ın hemen solunda
-            top.addView(iconBtn(Icons.share(), "Paylaş", 0f) { if (data.isNotEmpty()) shareOne(data[cur]) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            top.addView(iconBtn(Icons.share(), L("Paylaş", "Share"), 0f) { if (data.isNotEmpty()) shareOne(data[cur]) }, LinearLayout.LayoutParams(dp(44), dp(44)))
             val rootV = LinearLayout(this@GalleryActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
             rootV.addView(pager, LinearLayout.LayoutParams(-1, 0, 1f))
             rootV.addView(top, LinearLayout.LayoutParams(-1, dp(54)))   // üst bar altta

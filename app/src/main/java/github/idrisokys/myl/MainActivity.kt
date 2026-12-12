@@ -169,7 +169,7 @@ class MainActivity : Activity() {
     @Volatile private var searchGen = 0
     private val reloadRunnable = Runnable { startReload() }
 
-    private val collator: Collator = Collator.getInstance(Locale.forLanguageTag("tr-TR"))
+    private val collator: Collator = Collator.getInstance(Locale.getDefault())
     private val trLocale: Locale = Locale.forLanguageTag("tr-TR")
     private val density by lazy { resources.displayMetrics.density }
     private val iconPx by lazy { dp(56) }
@@ -309,7 +309,7 @@ class MainActivity : Activity() {
                     addShortcut(info, pin = false)
                 }
             } catch (e: Exception) {
-                toast("Kısayol eklenemedi")
+                toast(L("Kısayol eklenemedi", "Could not add shortcut"))
             }
         } else if (i.hasCategory(Intent.CATEGORY_HOME)) {
             closeSearch()
@@ -400,7 +400,7 @@ class MainActivity : Activity() {
         // Kamera düğmesi (aramanın solunda): dokun = Galerim, basılı tut = varsayılan kamera
         val camBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_camera)
-            contentDescription = "Kamera"
+            contentDescription = L("Kamera", "Camera")
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -413,7 +413,7 @@ class MainActivity : Activity() {
         // Hızlı Paylaş düğmesi (kameranın yanında): dokun = aç/kapat. Açıkken simge "ON" olur (renk değişmez).
         qsBtn = ImageView(this).apply {
             setImageDrawable(DayDrawable(dayNumber(), ReceiverService.enabled(this@MainActivity)))
-            contentDescription = "Hızlı Paylaş"
+            contentDescription = L("Hızlı Paylaş", "Quick Share")
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -427,7 +427,7 @@ class MainActivity : Activity() {
 
         notesBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_edit)
-            contentDescription = "Notlarım"
+            contentDescription = L("Notlarım", "My Notes")
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -535,24 +535,24 @@ class MainActivity : Activity() {
         if (text.isEmpty()) return
         val root = Store.root(this)
         if (root == null) {
-            toast("Tüm dosyalara erişim izni ver, sonra tekrar dene")
+            toast(L("Tüm dosyalara erişim izni ver, sonra tekrar dene", "Grant All files access, then try again"))
             if (!Store.openAccessSettings(this)) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 5)
             return
         }
         closeSearch()
         Thread {
             val ok = Store.submit(applicationContext, root, text)
-            main.post { if (!isDestroyed) toast(if (ok) "Eklendi" else "Eklenemedi") }
+            main.post { if (!isDestroyed) toast(if (ok) L("Eklendi", "Added") else L("Eklenemedi", "Could not add")) }
         }.start()
     }
 
     /** Arama kutusunda "24 Salı" gibi bugünün gün ve ayın kaçı olduğunu gösterir (yazmaya başlayınca kaybolur). */
     private fun todayHint(): String =
-        SimpleDateFormat("EEEE", Locale("tr", "TR")).format(Date())
+        SimpleDateFormat("EEEE", Locale.getDefault()).format(Date())
 
     /** Ayın günü (1-31) */
     private fun dayNumber(): String =
-        SimpleDateFormat("d", Locale("tr", "TR")).format(Date())
+        SimpleDateFormat("d", Locale.getDefault()).format(Date())
 
     /** Paylaşım simgesinin içine ayın gününü çizer. Açıkken yeşil, kapalıyken beyaz. */
     private class DayDrawable(private val text: String, private val on: Boolean) : android.graphics.drawable.Drawable() {
@@ -621,7 +621,7 @@ class MainActivity : Activity() {
     /** Dokunuş: açıksa kapatır, kapalıysa açar. Önceki işlemin üzerinden QS_COOLDOWN_MS geçmeden yeni işlem yapılmaz. */
     private fun toggleQuickShare() {
         val now = SystemClock.elapsedRealtime()
-        if (now - qsLastToggle < QS_COOLDOWN_MS) { toast("Lütfen birkaç saniye bekleyin"); return }
+        if (now - qsLastToggle < QS_COOLDOWN_MS) { toast(L("Lütfen birkaç saniye bekleyin", "Please wait a few seconds")); return }
         if (qsOn()) quickShareOff() else quickShareOn()
     }
 
@@ -629,18 +629,18 @@ class MainActivity : Activity() {
     private fun quickShareOn() {
         if (!ReceiverService.ready(this)) {
             try { startActivity(Intent(this, QsPermActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            catch (e: Exception) { toast("Hızlı Paylaş açılamadı") }
+            catch (e: Exception) { toast(L("Hızlı Paylaş açılamadı", "Could not start Quick Share")) }
             return
         }
         try {
             qsLastToggle = SystemClock.elapsedRealtime()
             ReceiverService.start(this)
             updateQsBtn()
-            toast("Hızlı Paylaş açık")
+            toast(L("Hızlı Paylaş açık", "Quick Share on"))
         } catch (e: Exception) {
             ReceiverService.stop(this)
             updateQsBtn()
-            toast("Hızlı Paylaş açılamadı")
+            toast(L("Hızlı Paylaş açılamadı", "Could not start Quick Share"))
         }
     }
 
@@ -657,7 +657,7 @@ class MainActivity : Activity() {
         qsLastToggle = SystemClock.elapsedRealtime()
         ReceiverService.stop(this)
         updateQsBtn()
-        toast("Hızlı Paylaş kapalı")
+        toast(L("Hızlı Paylaş kapalı", "Quick Share off"))
     }
 
     /** Eski sürümde Paylaş menüsüne cihaz adlarıyla eklenen dinamik kısayolları bir kereliğine siler. */
@@ -682,7 +682,7 @@ class MainActivity : Activity() {
     /** Kalem simgesine basılı tutunca: açıksa kapatır; kapalıysa izin varsa açar. */
     private fun toggleFileServer() {
         if (!FileServerService.running && !Store.hasAccess(this)) {
-            toast("Tüm dosyalara erişim izni gerekli")
+            toast(L("Tüm dosyalara erişim izni gerekli", "All files access permission required"))
             if (!Store.openAccessSettings(this)) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_SEND)
             return
         }
@@ -697,8 +697,8 @@ class MainActivity : Activity() {
         if (!::notesBtn.isInitialized) return
         val on = FileServerService.running
         if (on) notesBtn.setColorFilter(FS_BLUE) else notesBtn.clearColorFilter()
-        if (FileServerService.failed) { FileServerService.failed = false; Notice.show(this, "Dosya sunucusu açılamadı", false, true) }
-        else if (on != fsShown) Notice.show(this, if (on) "Dosya sunucusu açık" else "Dosya sunucusu kapalı", false, false)
+        if (FileServerService.failed) { FileServerService.failed = false; Notice.show(this, L("Dosya sunucusu açılamadı", "Could not start file server"), false, true) }
+        else if (on != fsShown) Notice.show(this, if (on) L("Dosya sunucusu açık", "File server on") else L("Dosya sunucusu kapalı", "File server off"), false, false)
         fsShown = on
     }
 
@@ -730,19 +730,19 @@ class MainActivity : Activity() {
         }
 
         // En üstte düzenleme modu (açıksa kırmızı; dokununca kapanır), sonra Varsayılan uygulamalar kısayolu; sonra diğerleri
-        row(if (editMode) "Düzenleme modunu kapat" else "Düzenleme modu", R.drawable.ic_menu_edit_mode,
+        row(if (editMode) L("Düzenleme modunu kapat", "Exit edit mode") else L("Düzenleme modu", "Edit mode"), R.drawable.ic_menu_edit_mode,
             if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
-        row("Varsayılan uygulamalar", R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+        row(L("Varsayılan uygulamalar", "Default apps"), R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
 
         box.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
                 topMargin = dp(3); bottomMargin = dp(3); marginStart = dp(10); marginEnd = dp(10)
             })
 
-        row("Link klasörünün konumu", R.drawable.ic_menu_link_folder) { pickLinkFolder() }
-        row("Düzeni yedekle", R.drawable.ic_menu_backup) { backupLayout() }
-        row("Düzeni geri al", R.drawable.ic_menu_restore) { confirmRestore() }
-        row("Ayarlar", R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+        row(L("Link klasörünün konumu", "Link folder location"), R.drawable.ic_menu_link_folder) { pickLinkFolder() }
+        row(L("Düzeni yedekle", "Back up layout"), R.drawable.ic_menu_backup) { backupLayout() }
+        row(L("Düzeni geri al", "Restore layout"), R.drawable.ic_menu_restore) { confirmRestore() }
+        row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
 
 
         pw.showAsDropDown(anchor, 0, dp(4), Gravity.END)
@@ -751,9 +751,9 @@ class MainActivity : Activity() {
     // ---------- Link klasörü konumu ----------
     /** Sistemin klasör seçicisi açılır; seçilen klasör yeni Link klasörü olur (içerik taşınmaz). */
     private fun pickLinkFolder() {
-        if (!Store.hasAccess(this)) { toast("Tüm dosyalara erişim izni gerekli"); return }
+        if (!Store.hasAccess(this)) { toast(L("Tüm dosyalara erişim izni gerekli", "All files access permission required")); return }
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_LINKDIR) }
-        catch (e: Exception) { toast("Klasör seçici açılamadı") }
+        catch (e: Exception) { toast(L("Klasör seçici açılamadı", "Could not open folder picker")) }
     }
 
     /** Seçilen klasör (ağaç Uri'si) dahili depolamadaysa ana dizine göre yolunu kaydeder. */
@@ -761,9 +761,9 @@ class MainActivity : Activity() {
         val id = try { android.provider.DocumentsContract.getTreeDocumentId(uri) } catch (e: Exception) { null }
         val rel = if (id != null && id.startsWith("primary:")) id.removePrefix("primary:").trim('/') else null
         when {
-            rel == null -> toast("Yalnızca dahili depolamadaki klasörler seçilebilir")
-            rel.isEmpty() -> toast("Bir klasör seçin")
-            else -> { Store.setCustomRel(rel); Store.root(this); ReceiverService.restartIfOn(this); toast("Link klasörü: /$rel") }
+            rel == null -> toast(L("Yalnızca dahili depolamadaki klasörler seçilebilir", "Only folders in internal storage can be selected"))
+            rel.isEmpty() -> toast(L("Bir klasör seçin", "Select a folder"))
+            else -> { Store.setCustomRel(rel); Store.root(this); ReceiverService.restartIfOn(this); toast(L("Link klasörü: /$rel", "Link folder: /$rel")) }
         }
     }
 
@@ -787,14 +787,14 @@ class MainActivity : Activity() {
                 .put("filesPins", JSONArray(
                     (getSharedPreferences("files", 0).getString("hpins", "") ?: "").split("\n").filter { it.isNotEmpty() }))
                 .toString(2)
-            if (Store.root(this) == null) { toast("Düzen kaydedilemedi: Tüm dosyalara erişim izni gerekli"); return }
+            if (Store.root(this) == null) { toast(L("Düzen kaydedilemedi: Tüm dosyalara erişim izni gerekli", "Could not save layout: All files access required")); return }
             val f = layoutFile()
             val tmp = java.io.File(f.parentFile, "$LAYOUT_FILE.tmp")
             tmp.writeText(json, Charsets.UTF_8)
             if (!tmp.renameTo(f)) { f.writeText(json, Charsets.UTF_8); tmp.delete() }
-            toast("Düzen kaydedildi")
+            toast(L("Düzen kaydedildi", "Layout saved"))
         } catch (e: Exception) {
-            toast("Düzen kaydedilemedi")
+            toast(L("Düzen kaydedilemedi", "Could not save layout"))
         }
     }
 
@@ -804,15 +804,15 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
         }
-        try { startActivityForResult(i, REQ_WALLPAPER) } catch (e: Exception) { toast("Görsel seçici açılamadı") }
+        try { startActivityForResult(i, REQ_WALLPAPER) } catch (e: Exception) { toast(L("Görsel seçici açılamadı", "Could not open image picker")) }
     }
 
     /** Tek dokunuşla geri alma: Link klasöründeki kayıtlı düzen dosyası doğrudan uygulanır. */
     private fun confirmRestore() {
-        if (!Store.hasAccess(this)) { toast("Düzen geri alınamadı: Tüm dosyalara erişim izni gerekli"); return }
+        if (!Store.hasAccess(this)) { toast(L("Düzen geri alınamadı: Tüm dosyalara erişim izni gerekli", "Could not restore layout: All files access required")); return }
         val f = layoutFile()
-        if (!f.isFile) { toast("Kayıtlı düzen yok (önce kaydet)"); return }
-        try { applyLayoutJson(f.readText(Charsets.UTF_8)) } catch (e: Exception) { toast("Düzen dosyası okunamadı") }
+        if (!f.isFile) { toast(L("Kayıtlı düzen yok (önce kaydet)", "No saved layout (back up first)")); return }
+        try { applyLayoutJson(f.readText(Charsets.UTF_8)) } catch (e: Exception) { toast(L("Düzen dosyası okunamadı", "Could not read layout file")) }
     }
 
     /** Yeni kurulumdan sonra (kayıtlı düzen yokken) Link klasöründeki düzeni bir kereliğine kendiliğinden geri yükler. */
@@ -846,7 +846,7 @@ class MainActivity : Activity() {
     private fun applyLayoutJson(text: String) {
         try {
             val o = JSONObject(text)
-            if (!o.has("order") || !o.has("folders") || !o.has("shortcuts")) { toast("Geçersiz düzen dosyası"); return }
+            if (!o.has("order") || !o.has("folders") || !o.has("shortcuts")) { toast(L("Geçersiz düzen dosyası", "Invalid layout file")); return }
             val ord = ArrayList<String>()
             o.getJSONArray("order").let { a -> for (i in 0 until a.length()) ord.add(a.getString(i)) }
             val fol = LinkedHashMap<String, Folder>()
@@ -897,10 +897,10 @@ class MainActivity : Activity() {
             }
             persistAndRefresh()   // yüklü olmayan uygulamalar ayıklanır, yeniler sona eklenir
             startReload()         // geri yüklenen kısayolların simgeleri hazırlanır
-            toast(if (scs.isEmpty()) "Düzen geri yüklendi"
-                  else "Düzen geri yüklendi · kısayol: $found/${scs.size} bulundu")
+            toast(if (scs.isEmpty()) L("Düzen geri yüklendi", "Layout restored")
+                  else L("Düzen geri yüklendi · kısayol: $found/${scs.size} bulundu", "Layout restored · shortcuts: $found/${scs.size} found"))
         } catch (e: Exception) {
-            toast("Geçersiz düzen dosyası")
+            toast(L("Geçersiz düzen dosyası", "Invalid layout file"))
         }
     }
 
@@ -908,7 +908,7 @@ class MainActivity : Activity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: Exception) {
-            toast("Tarayıcı açılamadı")
+            toast(L("Tarayıcı açılamadı", "Could not open browser"))
         }
         closeSearch()
     }
@@ -936,7 +936,7 @@ class MainActivity : Activity() {
             startActivity(i)
             closeSearch()
         } catch (e: Exception) {
-            toast("Notlarım açılamadı")
+            toast(L("Notlarım açılamadı", "Could not open My Notes"))
         }
     }
 
@@ -948,7 +948,7 @@ class MainActivity : Activity() {
                 return
             } catch (e: Exception) { /* sıradakini dene */ }
         }
-        toast("Kamera açılamadı")
+        toast(L("Kamera açılamadı", "Could not open camera"))
     }
 
     /** Galerim bölümünü açar. */
@@ -959,7 +959,7 @@ class MainActivity : Activity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: Exception) {
-            toast("Galerim açılamadı")
+            toast(L("Galerim açılamadı", "Could not open My Gallery"))
         }
     }
 
@@ -968,12 +968,12 @@ class MainActivity : Activity() {
         try {
             startActivity(Intent(this, github.idrisokys.myl.files.FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            toast("Dosyalarım açılamadı")
+            toast(L("Dosyalarım açılamadı", "Could not open My Files"))
         }
     }
 
     private fun safeStart(i: Intent) {
-        try { startActivity(i) } catch (e: Exception) { toast("Açılamadı") }
+        try { startActivity(i) } catch (e: Exception) { toast(L("Açılamadı", "Could not open")) }
     }
 
     private fun toast(s: String) = Notice.show(this, s, false)
@@ -1031,7 +1031,7 @@ class MainActivity : Activity() {
         matches.sortWith(compareBy<String>({ normLabels[it]?.startsWith(fq) != true }, { normLabels[it] ?: "" }))
         for (k in matches.take(MAX_APPS)) {
             val label = labels[k] ?: continue
-            rows.add(Row(label, "Uygulama", iconCache[k], key = k) { launch(k) })
+            rows.add(Row(label, L("Uygulama", "App"), iconCache[k], key = k) { launch(k) })
         }
         val enc = Uri.encode(q)
         // Tek satır: solda aranan metin, sağda Google · Yandex · Play Store · Notlarım düğmeleri
@@ -1066,7 +1066,7 @@ class MainActivity : Activity() {
                     val id = c.getLong(0)
                     val nm = c.getString(1) ?: continue
                     // Dokun: telefon araması. Basılı tut: WhatsApp sohbeti.
-                    out.add(Row(nm, "Kişi", null, onLong = { openWhatsAppChat(id, nm) }) { callContact(id, nm) })
+                    out.add(Row(nm, L("Kişi", "Contact"), null, onLong = { openWhatsAppChat(id, nm) }) { callContact(id, nm) })
                 }
             }
         } catch (e: Exception) { }
@@ -1098,7 +1098,7 @@ class MainActivity : Activity() {
     private fun callContact(contactId: Long, name: String) {
         val nums = phonesOf(contactId)
         when {
-            nums.isEmpty() -> toast("$name için numara yok")
+            nums.isEmpty() -> toast(L("$name için numara yok", "No number for $name"))
             nums.size == 1 -> placeCall(nums[0])
             else -> AlertDialog.Builder(this)
                 .setTitle(name)
@@ -1126,7 +1126,7 @@ class MainActivity : Activity() {
     private fun dial(number: String) {
         try {
             startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
-        } catch (e: Exception) { toast("Aranamadı") }
+        } catch (e: Exception) { toast(L("Aranamadı", "Could not call")) }
     }
 
     /** Rehberdeki WhatsApp (veya WhatsApp Business) sohbet kaydını açar. */
@@ -1147,9 +1147,9 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            toast("$name için WhatsApp bulunamadı")
+            toast(L("$name için WhatsApp bulunamadı", "WhatsApp not found for $name"))
         } catch (e: Exception) {
-            toast("WhatsApp açılamadı")
+            toast(L("WhatsApp açılamadı", "Could not open WhatsApp"))
         }
     }
 
@@ -1202,10 +1202,10 @@ class MainActivity : Activity() {
             }
         }
         for ((res, desc) in listOf(
-            R.drawable.ic_search_google to "Google'da ara",
-            R.drawable.ic_search_yandex to "Yandex'te ara",
-            R.drawable.ic_search_play to "Play Store'da ara",
-            R.drawable.ic_search_notes to "Notlarım'da ara"
+            R.drawable.ic_search_google to L("Google'da ara", "Search on Google"),
+            R.drawable.ic_search_yandex to L("Yandex'te ara", "Search on Yandex"),
+            R.drawable.ic_search_play to L("Play Store'da ara", "Search on Play Store"),
+            R.drawable.ic_search_notes to L("Notlarım'da ara", "Search in My Notes")
         )) line.addView(btn(res, desc), LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) })
         return line
     }
@@ -1516,7 +1516,7 @@ class MainActivity : Activity() {
     /** Seçilen uygulamaları yeni bir klasöre ya da var olan bir klasöre ekler. */
     private fun showFolderPicker() {
         val candidates = byLabel(order.filter { !it.startsWith("folder:") })   // alfabetik
-        if (candidates.isEmpty()) { toast("Eklenecek uygulama yok"); return }
+        if (candidates.isEmpty()) { toast(L("Eklenecek uygulama yok", "No apps to add")); return }
         val checked = HashSet<String>()
         val folderKeys = folders.keys.toList()
         var target = -1   // -1 = yeni klasör, aksi halde folderKeys indeksi
@@ -1532,7 +1532,7 @@ class MainActivity : Activity() {
             }
         }
         box.addView(TextView(this).apply {
-            text = "Klasöre ekle"
+            text = L("Klasöre ekle", "Add to folder")
             textSize = 18f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -1541,11 +1541,11 @@ class MainActivity : Activity() {
 
         // Hedef seçimi: "Yeni klasör" + var olan klasörler (yatay kaydırılır)
         val nameEdit = EditText(this).apply {
-            setText("Klasör")
+            setText(L("Klasör", "Folder"))
             setSingleLine()
             setTextColor(Color.WHITE)
             setHintTextColor(0x88FFFFFF.toInt())
-            hint = "Klasör adı"
+            hint = L("Klasör adı", "Folder name")
             textSize = 15f
             setSelectAllOnFocus(true)
         }
@@ -1557,7 +1557,7 @@ class MainActivity : Activity() {
             nameEdit.visibility = if (target == -1) View.VISIBLE else View.GONE
         }
         val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val chipNames = listOf("＋ Yeni klasör") + folderKeys.map { folders[it]?.name ?: "" }
+        val chipNames = listOf(L("＋ Yeni klasör", "＋ New folder")) + folderKeys.map { folders[it]?.name ?: "" }
         chipNames.forEachIndexed { i, nm ->
             val tv = TextView(this).apply {
                 text = nm
@@ -1632,19 +1632,19 @@ class MainActivity : Activity() {
         // Düğmeler
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         btns.addView(TextView(this).apply {
-            text = "İptal"; textSize = 15f; setTextColor(0xCCFFFFFF.toInt())
+            text = L("İptal", "Cancel"); textSize = 15f; setTextColor(0xCCFFFFFF.toInt())
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener { d.dismiss() }
         })
         btns.addView(TextView(this).apply {
-            text = "Ekle"; textSize = 15f; setTextColor(0xFFEC4899.toInt())
+            text = L("Ekle", "Add"); textSize = 15f; setTextColor(0xFFEC4899.toInt())
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener {
                 val sel = order.filter { it in checked }   // ekrandaki sıra korunur
-                if (sel.isEmpty()) { toast("Uygulama seç"); return@setOnClickListener }
+                if (sel.isEmpty()) { toast(L("Uygulama seç", "Select an app")); return@setOnClickListener }
                 if (target == -1) {
-                    if (sel.size < 2) { toast("Yeni klasör için en az 2 uygulama seç"); return@setOnClickListener }
-                    val nm = nameEdit.text.toString().trim().ifEmpty { "Klasör" }
+                    if (sel.size < 2) { toast(L("Yeni klasör için en az 2 uygulama seç", "Select at least 2 apps for a new folder")); return@setOnClickListener }
+                    val nm = nameEdit.text.toString().trim().ifEmpty { L("Klasör", "Folder") }
                     val id = "folder:" + UUID.randomUUID().toString().take(8)
                     val idx = order.indexOf(sel[0])
                     order.removeAll(sel.toSet())
@@ -1675,12 +1675,12 @@ class MainActivity : Activity() {
         val menu = pm.menu
         when {
             key.startsWith("folder:") -> {
-                menu.add("Yeniden adlandır").setOnMenuItemClickListener { rename(key); true }
-                menu.add("Klasörü dağıt").setOnMenuItemClickListener { dissolve(key); true }
+                menu.add(L("Yeniden adlandır", "Rename")).setOnMenuItemClickListener { rename(key); true }
+                menu.add(L("Klasörü dağıt", "Dissolve folder")).setOnMenuItemClickListener { dissolve(key); true }
             }
             key.startsWith("sc:") -> {
-                menu.add("Başlat").setOnMenuItemClickListener { launch(key); true }
-                menu.add("Ana ekrandan kaldır").setOnMenuItemClickListener { removeShortcut(key); true }
+                menu.add(L("Başlat", "Open")).setOnMenuItemClickListener { launch(key); true }
+                menu.add(L("Ana ekrandan kaldır", "Remove from home screen")).setOnMenuItemClickListener { removeShortcut(key); true }
             }
             key.startsWith("app:") -> {
                 val a = apps[key] ?: return
@@ -1689,18 +1689,18 @@ class MainActivity : Activity() {
                     val t = si.shortLabel?.toString() ?: si.id
                     menu.add(t).setOnMenuItemClickListener { shortcutActions(si); true }
                 }
-                menu.add("Uygulama bilgisi").setOnMenuItemClickListener {
+                menu.add(L("Uygulama bilgisi", "App info")).setOnMenuItemClickListener {
                     safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
                     true
                 }
-                menu.add("Kaldır").setOnMenuItemClickListener {
+                menu.add(L("Kaldır", "Uninstall")).setOnMenuItemClickListener {
                     safeStart(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
                     true
                 }
             }
         }
         if (fromFolder != null) {
-            menu.add("Klasörden çıkar").setOnMenuItemClickListener { removeFromFolder(fromFolder, key); true }
+            menu.add(L("Klasörden çıkar", "Remove from folder")).setOnMenuItemClickListener { removeFromFolder(fromFolder, key); true }
         }
         pm.show()
     }
@@ -1708,7 +1708,7 @@ class MainActivity : Activity() {
     private fun shortcutActions(si: ShortcutInfo) {
         AlertDialog.Builder(this)
             .setTitle(si.shortLabel?.toString() ?: si.id)
-            .setItems(arrayOf("Başlat", "Ana ekrana ekle")) { _, which ->
+            .setItems(arrayOf(L("Başlat", "Open"), L("Ana ekrana ekle", "Add to home screen"))) { _, which ->
                 if (which == 0) startShortcutInfo(si.`package`, si.id) else addShortcut(si, pin = true)
             }
             .show()
@@ -1718,15 +1718,15 @@ class MainActivity : Activity() {
         val f = folders[fk] ?: return
         val et = EditText(this).apply { setText(f.name); setSingleLine(); setSelection(f.name.length) }
         AlertDialog.Builder(this)
-            .setTitle("Klasör adı")
+            .setTitle(L("Klasör adı", "Folder name"))
             .setView(et)
-            .setPositiveButton("Tamam") { _, _ ->
+            .setPositiveButton(L("Tamam", "OK")) { _, _ ->
                 val n = et.text.toString().trim()
                 if (n.isNotEmpty()) f.name = n
                 persistAndRefresh()
                 if (folderDialog?.isShowing == true) { folderDialog?.dismiss(); openFolder(fk) }
             }
-            .setNegativeButton("İptal", null)
+            .setNegativeButton(L("İptal", "Cancel"), null)
             .show()
     }
 
@@ -1811,7 +1811,7 @@ class MainActivity : Activity() {
                 }
             }
         } catch (e: Exception) {
-            toast("Açılamadı")
+            toast(L("Açılamadı", "Could not open"))
         }
     }
 
@@ -1819,7 +1819,7 @@ class MainActivity : Activity() {
         try {
             launcherApps.startShortcut(pkg, id, null, null, me)
         } catch (e: Exception) {
-            toast("Kısayol açılamadı")
+            toast(L("Kısayol açılamadı", "Could not open shortcut"))
         }
     }
 
@@ -1839,7 +1839,7 @@ class MainActivity : Activity() {
     private fun addShortcut(si: ShortcutInfo, pin: Boolean) {
         val pkg = si.`package`
         val key = "sc:$pkg/${si.id}"
-        if (shortcuts.containsKey(key)) { toast("Zaten ekli"); return }
+        if (shortcuts.containsKey(key)) { toast(L("Zaten ekli", "Already added")); return }
         shortcuts[key] = Sc(pkg, si.id, si.shortLabel?.toString() ?: si.id)
         order.add(key)
         // Tek bir simge: ana thread'de hemen hazırlanır
@@ -1856,7 +1856,7 @@ class MainActivity : Activity() {
         }
         persistAndRefresh()
         grid.post { grid.smoothScrollToPosition((order.size - 1).coerceAtLeast(0)) }
-        toast("Ana ekrana eklendi")
+        toast(L("Ana ekrana eklendi", "Added to home screen"))
     }
 
     private fun removeShortcut(key: String) {

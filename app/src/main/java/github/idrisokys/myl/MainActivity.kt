@@ -673,7 +673,7 @@ class MainActivity : Activity() {
         val avail = resources.displayMetrics.widthPixels - dp(12 + 8 + 4)   // kenar boşlukları + bir ayırıcı payı
         val cellW = avail / count
         val cell = minOf(dp(60), cellW)
-        val pad = dp(7)
+        val pad = dp(12)
 
         val sel = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, sel, true)
@@ -1132,7 +1132,7 @@ class MainActivity : Activity() {
         const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
         const val BAR_BTN = 48            // üst hap düğmesi (dp): 4 düğme + arama
-        const val BAR_PAD = 5             // düğme iç boşluğu (dp): simge = 48 - 10 = 38dp
+        const val BAR_PAD = 8             // düğme iç boşluğu (dp): simge = 48 - 16 = 32dp
         const val BAR_HEIGHT = 60         // üst hapın iç yüksekliği (dp)
         const val HINT_SP = 22f           // boş arama kutusundaki gün yazısı
         const val TYPE_SP = 17f           // arama kutusuna yazılan metin

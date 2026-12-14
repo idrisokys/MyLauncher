@@ -134,7 +134,6 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
     var selected by remember { mutableStateOf(setOf<String>()) } // düzenleme modunda işaretlenen öğeler
     var moving by remember { mutableStateOf<List<Entry>>(emptyList()) }   // taşınacak öğeler
     var dialog by remember { mutableStateOf<String?>(null) }
-    var shareFiles by remember { mutableStateOf<List<java.io.File>?>(null) }   // Hızlı Paylaş ile gönderilecek dosyalar
     var renameText by remember { mutableStateOf("") }
     var txtDoc by remember { mutableStateOf<Pair<Entry, String>?>(null) }   // tam ekranda açık .txt (öğe, içerik)
     var txtEdit by remember { mutableStateOf(false) }                        // .txt doğrudan düzenleme modunda mı açılsın
@@ -365,12 +364,26 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
             toast(if (n == items.size) L(".onemsiz klasörüne taşındı ($n)", "Moved to .onemsiz ($n)") else L("$n/${items.size} öğe .onemsiz'e taşınabildi", "$n/${items.size} items moved to .onemsiz"))
         }
     }
-    // "Paylaş": seçili notların kaynak dosyaları (.txt / .url) Hızlı Paylaş ile paylaşıma açık cihazlara gönderilir; klasörler gönderilemez
+    // "Paylaş": Android'in standart paylaşım menüsü. Link notunda adres, diğerlerinde not metni gönderilir; klasörler gönderilemez
     fun shareEntries(items: List<Entry>) {
-        val files = items.filter { !it.isDir }.map { java.io.File(it.uri.path ?: "") }.filter { it.isFile }
-        if (files.isEmpty()) { toast(L("Klasörler paylaşılamaz", "Folders cannot be shared")); return }
+        val notes = items.filter { !it.isDir }
+        if (notes.isEmpty()) { toast(L("Klasörler paylaşılamaz", "Folders cannot be shared")); return }
         selected = emptySet()
-        shareFiles = files
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                notes.mapNotNull { e ->
+                    if (e.isTxt) Store.readPlain(ctx, e.uri)
+                    else Store.readLink(ctx, e.uri).let { (url, body) -> url ?: body ?: e.title }
+                }.joinToString("\n\n")
+            }
+            if (text.isEmpty()) { toast(L("Paylaşılacak metin yok", "Nothing to share")); return@launch }
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, text)
+            // Çok büyük metin Intent sınırını aşabilir; hata olursa uygulama çökmesin
+            try { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
+            catch (e: Exception) { toast(L("Paylaşılamadı", "Could not share")) }
+        }
     }
     fun saveRename() {
         val r = rn ?: return
@@ -527,19 +540,6 @@ fun NotesApp(resume: Int = 0, extQuery: String? = null, onExtQueryConsumed: () -
                 tick++
                 toast(if (ok == files.size) L("$ok öğe taşındı", "$ok items moved") else L("$ok/${files.size} öğe taşınabildi", "$ok/${files.size} items could be moved"))
             }
-        }
-    }
-
-    shareFiles?.let { fs ->
-        val view = androidx.compose.ui.platform.LocalView.current
-        DisposableEffect(fs) {
-            var a: android.content.Context = ctx
-            while (a is android.content.ContextWrapper && a !is android.app.Activity) a = a.baseContext
-            val act = a as? android.app.Activity
-            val p = act?.let { github.idrisokys.myl.qs.SendPopup(it, { view }, center = true) }
-            p?.onClosed = { shareFiles = null }
-            view.post { p?.showFor(fs) }        // Ana ekrandaki paylaşım penceresiyle aynı kod
-            onDispose { p?.dispose() }
         }
     }
 

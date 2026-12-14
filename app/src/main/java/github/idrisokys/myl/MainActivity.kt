@@ -1,7 +1,6 @@
 package github.idrisokys.myl
 
 import github.idrisokys.myl.common.Notice
-import github.idrisokys.myl.fileserver.FileServerService
 import github.idrisokys.myl.qs.QsPermActivity
 import github.idrisokys.myl.qs.ReceiverService
 import github.idrisokys.myl.qs.SendPopup
@@ -184,13 +183,23 @@ class MainActivity : Activity() {
     private var folderDialog: Dialog? = null
     private var askedContacts = false
     private var pendingCallNumber: String? = null   // CALL_PHONE izni beklenirken
-    private lateinit var notesBtn: ImageView   // kalem: dokun = Notlarım, basılı tut = dosya sunucusu aç/kapat (açıkken mavi)
-    private var fsShown = FileServerService.running
+    private lateinit var notesBtn: ImageView   // kalem: dokun = Notlarım
     private lateinit var qsBtn: ImageView       // Hızlı Paylaş: dokun = aç/kapat; açıkken simge "ON" olur
     private lateinit var actionBtn: ImageView   // normalde Dosyalarım (basılı tut: menü), düzenleme modunda klasör ekle
     private var editMode = false
 
     private fun dp(v: Int) = (v * density).toInt()
+
+    /** Üst haptaki yuvarlak simge düğmesi. */
+    private fun barButton(icon: Int, label: String) = ImageView(this).apply {
+        setImageResource(icon)
+        contentDescription = label
+        setPadding(dp(7), dp(7), dp(7), dp(7))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0)
+        }
+    }
 
     // ---------- Yaşam döngüsü ----------
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,9 +223,7 @@ class MainActivity : Activity() {
         loadPrefs()
         ReceiverService.stateListener = { main.post { if (!isDestroyed) updateQsBtn() } }
         ReceiverService.eventListener = { msg -> main.post { if (!isDestroyed) toast(msg) } }   // Dosya alındı / gönderildi: şeffaf mesaj
-        FileServerService.stateListener = { main.post { if (!isDestroyed) updateFsBtn() } }
         updateQsBtn()
-        updateFsBtn()
         cleanOldShareTargets()
         startReload()
         launcherApps.registerCallback(callback)
@@ -241,7 +248,6 @@ class MainActivity : Activity() {
         // Kurulum / kaldırma / güncelleme LauncherApps.Callback ile (pkgChanged) yakalanır.
         root.post { refreshWindow() }
         updateQsBtn()
-        updateFsBtn()
         updateDateHint()
         tryAutoRestore()          // izin sonradan verildiyse yeni kurulumdaki düzen şimdi geri gelir
         if (github.idrisokys.myl.common.FirstSetup.pending(this)) firstSetup.resume()   // ilk açılış: varsayılan başlatıcı, sonra asistan (bir kerelik)
@@ -266,7 +272,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         ReceiverService.stateListener = null
         ReceiverService.eventListener = null
-        FileServerService.stateListener = null
         sendPopup?.dispose()
         launcherApps.unregisterCallback(callback)
         try { unregisterReceiver(dateReceiver) } catch (_: Exception) {}
@@ -365,7 +370,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(6), dp(8), dp(6), dp(8))   // 6 düğme varken aramaya yer kalsın
         }
         // Tüm düğmeler ve arama kutusu tek parça yarı saydam hap içinde
         val pill = LinearLayout(this).apply {
@@ -382,7 +387,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(0xAAFFFFFF.toInt())
             hint = todayHint()
-            textSize = 20f
+            textSize = 18f
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEND
             setPadding(dp(4), 0, dp(4), 0)
@@ -397,24 +402,17 @@ class MainActivity : Activity() {
                 }
             })
         }
-        // Kamera düğmesi (aramanın solunda): dokun = Galerim, basılı tut = varsayılan kamera
-        val camBtn = ImageView(this).apply {
-            setImageResource(R.drawable.ic_camera)
-            contentDescription = L("Kamera", "Camera")
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0)
-            }
-            setOnClickListener { openGallery() }
-            setOnLongClickListener { openCamera(); true }
-        }
-        pill.addView(camBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(0) })
-        // Hızlı Paylaş düğmesi (kameranın yanında): dokun = aç/kapat. Açıkken simge "ON" olur (renk değişmez).
+        // Kamera düğmesi (en solda): yalnızca varsayılan kamerayı açar
+        val camBtn = barButton(R.drawable.ic_camera, L("Kamera", "Camera")).apply { setOnClickListener { openCamera() } }
+        pill.addView(camBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
+        // Menü düğmesi (kameranın sağında): klasör simgesine basılı tutunca açılan menüyle aynı
+        val menuBtn = barButton(R.drawable.ic_menu_lines, L("Menü", "Menu")).apply { setOnClickListener { showSettingsMenu(this) } }
+        pill.addView(menuBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
+        // Hızlı Paylaş düğmesi (menünün yanında): dokun = aç/kapat. Açıkken simge "ON" olur (renk değişmez).
         qsBtn = ImageView(this).apply {
             setImageDrawable(DayDrawable(dayNumber(), ReceiverService.enabled(this@MainActivity)))
             contentDescription = L("Hızlı Paylaş", "Quick Share")
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0)
@@ -422,24 +420,15 @@ class MainActivity : Activity() {
             setOnClickListener { toggleQuickShare() }   // ilk basış aç, ikinci basış kapat (aralarında bekleme süresi var)
             setOnLongClickListener { openSendPopup(); true }                                          // basılı tut: açık cihazlar penceresi (her basışta yeniden taranır)
         }
-        pill.addView(qsBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(0) })
+        pill.addView(qsBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
         pill.addView(search, LinearLayout.LayoutParams(0, dp(46), 1f))
 
-        notesBtn = ImageView(this).apply {
-            setImageResource(R.drawable.ic_edit)
-            contentDescription = L("Notlarım", "My Notes")
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0)
-            }
-            // Dokun: Notlarım açılır. Basılı tut: dosya sunucusu açılır/kapanır (açıkken simge mavi)
-            setOnClickListener { openNotes() }
-            setOnLongClickListener { toggleFileServer(); true }
-        }
+        notesBtn = barButton(R.drawable.ic_edit, L("Notlarım", "My Notes")).apply { setOnClickListener { openNotes() } }
+        // Galerim düğmesi (Dosyalarım'ın solunda)
+        val galleryBtn = barButton(R.drawable.ic_gallery, L("Galerim", "My Gallery")).apply { setOnClickListener { openGallery() } }
         actionBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_menu_folder)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0)
@@ -448,8 +437,9 @@ class MainActivity : Activity() {
             setOnClickListener { if (editMode) showFolderPicker() else openFiles() }
             setOnLongClickListener { showSettingsMenu(this); true }
         }
-        pill.addView(actionBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(0) })
-        pill.addView(notesBtn, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(0) })
+        pill.addView(galleryBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
+        pill.addView(actionBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
+        pill.addView(notesBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
 
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -678,30 +668,6 @@ class MainActivity : Activity() {
         actionBtn.setImageResource(if (on) R.drawable.ic_folder_add else R.drawable.ic_menu_folder)
     }
 
-    // ---------- Dosya sunucusu ----------
-    /** Kalem simgesine basılı tutunca: açıksa kapatır; kapalıysa izin varsa açar. */
-    private fun toggleFileServer() {
-        if (!FileServerService.running && !Store.hasAccess(this)) {
-            toast(L("Tüm dosyalara erişim izni gerekli", "All files access permission required"))
-            if (!Store.openAccessSettings(this)) requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_SEND)
-            return
-        }
-        if (!FileServerService.running && Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)   // adres bildirimde görünür
-        FileServerService.toggle(this)
-    }
-
-    /** Sunucu açıkken kalem simgesi mavi; durum değişince yeşil onay (açıldı/kapandı) ya da kırmızı çarpı (açılamadı). */
-    private fun updateFsBtn() {
-        if (!::notesBtn.isInitialized) return
-        val on = FileServerService.running
-        if (on) notesBtn.setColorFilter(FS_BLUE) else notesBtn.clearColorFilter()
-        if (FileServerService.failed) { FileServerService.failed = false; Notice.show(this, L("Dosya sunucusu açılamadı", "Could not start file server"), false, true) }
-        else if (on != fsShown) Notice.show(this, if (on) L("Dosya sunucusu açık", "File server on") else L("Dosya sunucusu kapalı", "File server off"), false, false)
-        fsShown = on
-    }
-
     private fun showSettingsMenu(anchor: View) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -745,7 +711,7 @@ class MainActivity : Activity() {
         row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
 
 
-        pw.showAsDropDown(anchor, 0, dp(4), Gravity.END)
+        pw.showAsDropDown(anchor, 0, dp(4), if (anchor === actionBtn) Gravity.END else Gravity.START)
     }
 
     // ---------- Link klasörü konumu ----------
@@ -1160,12 +1126,11 @@ class MainActivity : Activity() {
         const val REQ_SEND = 5
         const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
-        const val REQ_NOTIF = 7
+        const val BAR_BTN = 40            // üst hap düğmesi (dp): 6 düğme + arama dar ekrana sığar
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2
         const val ACTIVE_RED = 0xCC8B0000.toInt()   // koyu kırmızı: düzenleme modu ve Hızlı Paylaş açıkken
         const val IDLE_BG = 0x00000000
-        const val FS_BLUE = 0xFF2F8CFF.toInt()      // dosya sunucusu açıkken kalem simgesi
         const val MENU_ACTIVE = 0xFFFF5252.toInt()  // menüde açık olan mod simgesi (koyu menü zemininde okunur kırmızı)
         const val QS_COOLDOWN_MS = 2000L   // Hızlı Paylaş açma/kapama arası en az bekleme
         const val WA_PKG = "com.whatsapp"

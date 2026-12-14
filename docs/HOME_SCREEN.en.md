@@ -7,13 +7,12 @@
 - **Touch and hold:** keep your finger on an item until the function starts.
 - **Top bar:** the bar at the top of the home screen.
 
-The top bar has these items, from left to right: camera, date number, search box, folder, pencil.
+The top bar has these items, from left to right: camera, menu, date number, search box, My Gallery, folder, pencil.
 
 ## Top bar
 
 ### Camera icon
-- To open the Gallery, touch the camera icon.
-- To open the default camera app, touch and hold the camera icon.
+- To open the default camera app, touch the camera icon.
 
 ### Date number (Quick Share)
 The icon shows the day of the month. A green number shows that Quick Share is on. A white number shows that it is off.
@@ -47,11 +46,10 @@ When the box is empty, it shows the name of the day.
 
 ### Pencil icon
 - To open My Notes, touch the pencil icon.
-- To start or stop the file server, touch and hold the pencil icon.
 
-A blue icon shows that the file server is on. The server uses port 8080. The notification shows the server address.
-
-WARNING: THE FILE SERVER USES HTTP WITHOUT ENCRYPTION. USE IT ONLY ON A NETWORK THAT YOU TRUST. STOP IT AFTER USE.
+### Menu and My Gallery icons
+- To open the menu, touch the three-line icon.
+- To open My Gallery, touch the gallery icon.
 
 ## Folder icon menu
 The menu shows only icons.

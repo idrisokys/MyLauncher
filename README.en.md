@@ -8,7 +8,6 @@ MyLauncher is a launcher app for Android phones. The app has these functions:
 - My Gallery
 - My Files
 - Quick Share
-- A file server
 
 Quick Share uses the same local-network protocol as the Plan app (macOS) and the ATV Basic app (Android TV).
 
@@ -32,15 +31,17 @@ Information for developers:
 
 For full instructions, read [Home screen operation](docs/HOME_SCREEN.en.md).
 
-The top bar has five items. Touch an item to start its main function. Touch and hold an item to start its second function.
+The top bar has seven items. Touch an item to start its main function. Touch and hold an item to start its second function.
 
 | Item | Touch | Touch and hold |
 |---|---|---|
-| Camera | Opens My Gallery | Opens the default camera app |
-| Date number | Sets Quick Share to on or off | Shows the available devices |
-| Search box | Type text to search | Not applicable |
+| Camera | Opens the default camera | None |
+| Menu (three lines) | Opens the menu | None |
+| Day number | Turns Quick Share on or off | Shows the available devices |
+| Search box | Type text to search | None |
+| My Gallery | Opens My Gallery | None |
 | Folder | Opens My Files | Opens the menu |
-| Pencil | Opens My Notes | Starts or stops the file server |
+| Pencil | Opens My Notes | None |
 
 ## Quick Share
 
@@ -67,14 +68,6 @@ When Quick Share is on, `NoteSync.autoScan` looks for devices. The scan starts i
 - The network changes.
 
 The app syncs the Link folder with each open device that it finds. If there is no difference, the app does nothing. The app merges triggers that occur within 20 seconds. The logcat tag is `QS`.
-
-## File server
-
-WARNING: THE FILE SERVER USES HTTP WITHOUT ENCRYPTION. USE IT ONLY ON A NETWORK THAT YOU TRUST. STOP IT AFTER USE.
-
-The file server is read-only. It accepts only the `GET`, `HEAD`, `PROPFIND` and `OPTIONS` methods. It uses port 8080. The root folder is `<main storage>/server`.
-
-To start or stop the file server, touch and hold the pencil icon. When the server is on, the pencil icon is blue. The notification shows the address of the server (`http://<ip>:8080`).
 
 ## Permission command
 

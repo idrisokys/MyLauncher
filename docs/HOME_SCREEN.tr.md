@@ -7,13 +7,12 @@
 - **Basılı tut:** işlev başlayana kadar parmağını öğede tut.
 - **Üst çubuk:** ana ekranın üstündeki çubuk.
 
-Üst çubukta soldan sağa şu öğeler vardır: kamera, gün sayısı, arama kutusu, klasör, kalem.
+Üst çubukta soldan sağa şu öğeler vardır: kamera, menü, gün sayısı, arama kutusu, Galerim, klasör, kalem.
 
 ## Üst çubuk
 
 ### Kamera simgesi
-- Galerim'i açmak için kamera simgesine dokun.
-- Varsayılan kamerayı açmak için kamera simgesini basılı tut.
+- Varsayılan kamerayı açmak için kamera simgesine dokun.
 
 ### Gün sayısı (Hızlı Paylaş)
 Simge, ayın gününü gösterir. Yeşil sayı, Hızlı Paylaş'ın açık olduğunu gösterir. Beyaz sayı, kapalı olduğunu gösterir.
@@ -47,11 +46,10 @@ Kutu boşken günün adını gösterir.
 
 ### Kalem simgesi
 - Notlarım'ı açmak için kalem simgesine dokun.
-- Dosya sunucusunu başlatmak veya durdurmak için kalem simgesini basılı tut.
 
-Mavi simge, dosya sunucusunun açık olduğunu gösterir. Sunucu 8080 portunu kullanır. Bildirim, sunucu adresini gösterir.
-
-UYARI: DOSYA SUNUCUSU ŞİFRESİZ HTTP KULLANIR. YALNIZCA GÜVENDİĞİN AĞDA KULLAN. İŞİN BİTİNCE DURDUR.
+### Menü ve Galerim simgeleri
+- Menüyü açmak için üç çizgi simgesine dokun.
+- Galerim'i açmak için Galerim simgesine dokun.
 
 ## Klasör simgesi menüsü
 Menü yalnızca simge gösterir.

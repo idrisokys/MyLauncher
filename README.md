@@ -8,7 +8,6 @@ MyLauncher, Android telefonlar için bir başlatıcı uygulamadır. Uygulamanın
 - Galerim
 - Dosyalarım
 - Hızlı Paylaş
-- Dosya sunucusu
 
 Hızlı Paylaş, Plan (macOS) ve ATV Basic (Android TV) uygulamalarıyla aynı yerel ağ protokolünü kullanır.
 
@@ -32,15 +31,17 @@ Geliştiriciler için bilgi:
 
 Tam anlatım için [Ana ekranın kullanımı](docs/HOME_SCREEN.tr.md) belgesini oku.
 
-Üst çubukta beş öğe vardır. Ana işlevi başlatmak için öğeye dokun. İkinci işlevi başlatmak için öğeyi basılı tut.
+Üst çubukta yedi öğe vardır. Ana işlevi başlatmak için öğeye dokun. İkinci işlevi başlatmak için öğeyi basılı tut.
 
 | Öğe | Dokun | Basılı tut |
 |---|---|---|
-| Kamera | Galerim açılır | Varsayılan kamera açılır |
+| Kamera | Varsayılan kamera açılır | Yok |
+| Menü (üç çizgi) | Menü açılır | Yok |
 | Gün sayısı | Hızlı Paylaş açılır veya kapanır | Açık cihazlar gösterilir |
 | Arama kutusu | Aramak için metin yaz | Yok |
+| Galerim | Galerim açılır | Yok |
 | Klasör | Dosyalarım açılır | Menü açılır |
-| Kalem | Notlarım açılır | Dosya sunucusu başlar veya durur |
+| Kalem | Notlarım açılır | Yok |
 
 ## Hızlı Paylaş
 
@@ -67,14 +68,6 @@ Hızlı Paylaş açıkken `NoteSync.autoScan` cihaz arar. Tarama şu durumlarda 
 - Ağ değişir.
 
 Uygulama, bulduğu her açık cihazla Link klasörünü eşitler. Fark yoksa uygulama bir şey yapmaz. Uygulama, 20 saniye içindeki tetiklemeleri birleştirir. Logcat etiketi `QS` olur.
-
-## Dosya sunucusu
-
-UYARI: DOSYA SUNUCUSU ŞİFRESİZ HTTP KULLANIR. YALNIZCA GÜVENDİĞİN AĞDA KULLAN. İŞİN BİTİNCE DURDUR.
-
-Dosya sunucusu salt okunurdur. Yalnızca `GET`, `HEAD`, `PROPFIND` ve `OPTIONS` yöntemlerini kabul eder. Sunucu 8080 portunu kullanır. Kök klasör `<ana depolama>/server` klasörüdür.
-
-Dosya sunucusunu başlatmak veya durdurmak için kalem simgesini basılı tut. Sunucu açıkken kalem simgesi mavidir. Bildirim, sunucunun adresini gösterir (`http://<ip>:8080`).
 
 ## İzin komutu
 

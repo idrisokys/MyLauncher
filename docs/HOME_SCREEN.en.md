@@ -7,22 +7,22 @@
 - **Touch and hold:** keep your finger on an item until the function starts.
 - **Top bar:** the bar at the top of the home screen.
 
-The top bar has these items, from left to right: camera, menu, date number, search box, My Gallery, folder, pencil.
+The top bar has these items, from left to right: camera, menu, open for sharing, search box, folder, pencil.
 
 ## Top bar
 
 ### Camera icon
 - To open the default camera app, touch the camera icon.
 
-### Date number (Quick Share)
-The icon shows the day of the month. A green number shows that Quick Share is on. A white number shows that it is off.
+### Open for sharing icon (Quick Share)
+A green icon shows that Quick Share is on. A white icon shows that it is off.
 
-- To set Quick Share to on or off, touch the date number.
+- To set Quick Share to on or off, touch the icon.
 - Wait 2 seconds before you touch it again.
-- To show the available devices, touch and hold the date number.
+- To show the available devices, touch and hold the icon.
 
 To send files to a device:
-1. Touch and hold the date number.
+1. Touch and hold the icon.
 2. Touch the name of the device.
 3. Select the files.
 
@@ -31,7 +31,7 @@ The files go to the Download folder of that device. A touch and hold does not se
 If the app does not have file access, the permission screen opens. Give the permission.
 
 ### Search box
-When the box is empty, it shows the name of the day.
+When the box is empty, it shows the day of the month and the name of the day (example: 14 Monday).
 
 - To search, type text in the box.
 - To call a contact, touch the contact in the results.
@@ -47,17 +47,18 @@ When the box is empty, it shows the name of the day.
 ### Pencil icon
 - To open My Notes, touch the pencil icon.
 
-### Menu and My Gallery icons
-- To open the menu, touch the three-line icon.
-- To open My Gallery, touch the gallery icon.
+### Menu icon
+- To open the menu, touch the three-line icon. The menu opens as one horizontal row directly below the top bar.
+- My Gallery is the first item in the menu.
 
-## Folder icon menu
-The menu shows only icons.
+## Menu
+The menu shows only icons, from left to right.
 
 | Item | Result when you touch it |
 |---|---|
+| My Gallery | My Gallery opens. |
 | Edit mode | Edit mode starts or stops. |
-| Default apps | The Android default apps screen opens. |
+| Default apps | The Android default apps screen opens. Touch and hold to open Developer options. |
 | Link folder location | A folder selector opens. The app does not move your files. |
 | Back up layout | The app saves the home screen layout. |
 | Restore layout | The app restores the saved layout immediately. |

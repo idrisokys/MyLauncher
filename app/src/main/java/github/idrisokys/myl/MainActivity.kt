@@ -59,6 +59,7 @@ import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -184,7 +185,8 @@ class MainActivity : Activity() {
     private var askedContacts = false
     private var pendingCallNumber: String? = null   // CALL_PHONE izni beklenirken
     private lateinit var notesBtn: ImageView   // kalem: dokun = Notlarım
-    private lateinit var qsBtn: ImageView       // Hızlı Paylaş: dokun = aç/kapat; açıkken simge "ON" olur
+    private lateinit var qsBtn: ImageView       // Hızlı Paylaş (paylaşıma aç): dokun = aç/kapat; açıkken yeşil, basılı tut = açık cihazlar
+    private lateinit var topBar: LinearLayout   // menü, bu satırın hemen altında yatay açılır
     private lateinit var actionBtn: ImageView   // normalde Dosyalarım (basılı tut: menü), düzenleme modunda klasör ekle
     private var editMode = false
 
@@ -194,7 +196,7 @@ class MainActivity : Activity() {
     private fun barButton(icon: Int, label: String) = ImageView(this).apply {
         setImageResource(icon)
         contentDescription = label
-        setPadding(dp(7), dp(7), dp(7), dp(7))
+        setPadding(dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD))
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(0)
@@ -370,8 +372,9 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(8), dp(6), dp(8))   // 6 düğme varken aramaya yer kalsın
+            setPadding(dp(4), dp(6), dp(4), dp(6))   // 5 büyük düğme varken aramaya yer kalsın
         }
+        topBar = bar
         // Tüm düğmeler ve arama kutusu tek parça yarı saydam hap içinde
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -387,7 +390,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(0xAAFFFFFF.toInt())
             hint = todayHint()
-            textSize = 18f
+            textSize = 16f
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEND
             setPadding(dp(4), 0, dp(4), 0)
@@ -408,11 +411,11 @@ class MainActivity : Activity() {
         // Menü düğmesi (kameranın sağında)
         val menuBtn = barButton(R.drawable.ic_menu_lines, L("Menü", "Menu")).apply { setOnClickListener { showSettingsMenu(this) } }
         pill.addView(menuBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
-        // Hızlı Paylaş düğmesi (menünün yanında): dokun = aç/kapat. Açıkken simge "ON" olur (renk değişmez).
+        // Paylaşıma aç düğmesi (menünün yanında): dokun = aç/kapat. Açıkken simge yeşil olur.
         qsBtn = ImageView(this).apply {
-            setImageDrawable(DayDrawable(dayNumber(), ReceiverService.enabled(this@MainActivity)))
-            contentDescription = L("Hızlı Paylaş", "Quick Share")
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            setImageResource(R.drawable.ic_share_open)
+            contentDescription = L("Paylaşıma aç", "Open for sharing")
+            setPadding(dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0)
@@ -424,11 +427,10 @@ class MainActivity : Activity() {
         pill.addView(search, LinearLayout.LayoutParams(0, dp(46), 1f))
 
         notesBtn = barButton(R.drawable.ic_edit, L("Notlarım", "My Notes")).apply { setOnClickListener { openNotes() } }
-        // Galerim düğmesi (Dosyalarım'ın solunda)
-        val galleryBtn = barButton(R.drawable.ic_gallery, L("Galerim", "My Gallery")).apply { setOnClickListener { openGallery() } }
         actionBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_menu_folder)
-            setPadding(dp(7), dp(7), dp(7), dp(7))
+            contentDescription = L("Dosyalarım", "My Files")
+            setPadding(dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0)
@@ -436,7 +438,7 @@ class MainActivity : Activity() {
             // Dokun: Dosyalarım açılır (düzenleme modunda klasör seçici). Menü yalnızca menü düğmesinden açılır.
             setOnClickListener { if (editMode) showFolderPicker() else openFiles() }
         }
-        pill.addView(galleryBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
+        // Sağda: Dosyalarım ve Notlarım (Galerim artık menünün en başında)
         pill.addView(actionBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
         pill.addView(notesBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
 
@@ -535,36 +537,9 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    /** Arama kutusunda "24 Salı" gibi bugünün gün ve ayın kaçı olduğunu gösterir (yazmaya başlayınca kaybolur). */
+    /** Arama kutusunda "14 Pazartesi" gibi ayın kaçı ve günün adını birlikte gösterir (yazmaya başlayınca kaybolur). */
     private fun todayHint(): String =
-        SimpleDateFormat("EEEE", Locale.getDefault()).format(Date())
-
-    /** Ayın günü (1-31) */
-    private fun dayNumber(): String =
-        SimpleDateFormat("d", Locale.getDefault()).format(Date())
-
-    /** Paylaşım simgesinin içine ayın gününü çizer. Açıkken yeşil, kapalıyken beyaz. */
-    private class DayDrawable(private val text: String, private val on: Boolean) : android.graphics.drawable.Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (on) 0xFF4CE08A.toInt() else Color.WHITE
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        override fun draw(c: Canvas) {
-            val b = bounds
-            if (b.isEmpty) return
-            paint.textSize = b.height() * 0.92f   // rakam yüksekliği diğer simgelerle aynı
-            val w = paint.measureText(text)
-            val maxW = b.width() * 0.96f
-            if (w > maxW) paint.textSize = paint.textSize * maxW / w
-            val y = b.exactCenterY() - (paint.descent() + paint.ascent()) / 2f
-            c.drawText(text, b.exactCenterX(), y, paint)
-        }
-        override fun setAlpha(a: Int) { paint.alpha = a }
-        override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
-        @Suppress("OVERRIDE_DEPRECATION")
-        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-    }
+        SimpleDateFormat("d EEEE", Locale.getDefault()).format(Date())
 
     private fun updateDateHint() {
         if (::search.isInitialized) search.hint = todayHint()
@@ -603,8 +578,8 @@ class MainActivity : Activity() {
 
     private fun updateQsBtn() {
         if (!::qsBtn.isInitialized) return
-        // Simgede ayın günü yazar; kapalıyken beyaz, açıkken yeşil
-        qsBtn.setImageDrawable(DayDrawable(dayNumber(), qsOn()))
+        // Kapalıyken beyaz, açıkken yeşil
+        qsBtn.setColorFilter(if (qsOn()) QS_GREEN else Color.WHITE)
     }
 
     /** Dokunuş: açıksa kapatır, kapalıysa açar. Önceki işlemin üzerinden QS_COOLDOWN_MS geçmeden yeni işlem yapılmaz. */
@@ -667,50 +642,74 @@ class MainActivity : Activity() {
         actionBtn.setImageResource(if (on) R.drawable.ic_folder_add else R.drawable.ic_menu_folder)
     }
 
-    private fun showSettingsMenu(anchor: View) {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
-            background = GradientDrawable().apply { setColor(0xFF2A2A2A.toInt()); cornerRadius = dp(14).toFloat() }
+    /** Menü: üst çubuğun hemen altında, tek yatay satır olarak açılır. Yalnızca simge gösterir. */
+    private fun showSettingsMenu(@Suppress("UNUSED_PARAMETER") anchor: View) {
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(3), dp(4), dp(3))
         }
-        val pw = PopupWindow(ScrollView(this).apply { addView(box) },
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        val wrap = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+            background = GradientDrawable().apply { setColor(0xFF2A2A2A.toInt()); cornerRadius = dp(26).toFloat() }
+        }
+        val holder = FrameLayout(this).apply {
+            setPadding(dp(6), 0, dp(6), dp(6))
+            addView(wrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val pw = PopupWindow(holder, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         pw.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         pw.isOutsideTouchable = true
         pw.elevation = dp(8).toFloat()
 
+        // 7 simge ekran genişliğine eşit bölünür; en fazla 60dp. Simgeler olabildiğince büyük, dar ekranda satır kayar.
+        val count = 7
+        val avail = resources.displayMetrics.widthPixels - dp(12 + 8 + 4)   // kenar boşlukları + bir ayırıcı payı
+        val cell = minOf(dp(60), avail / count)
+        val pad = dp(7)
+
         val sel = TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, sel, true)
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, sel, true)
         // Sadece ikon: yazı yok, erişilebilirlik için contentDescription var
         fun row(label: String, icon: Int, color: Int = Color.WHITE, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
-            box.addView(ImageView(this).apply {
+            strip.addView(ImageView(this).apply {
                 setImageDrawable(getDrawable(icon)!!.mutate().apply { setTint(color) })
                 contentDescription = label
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(13), dp(9), dp(13), dp(9))
+                setPadding(pad, pad, pad, pad)
                 if (sel.resourceId != 0) setBackgroundResource(sel.resourceId)
                 setOnClickListener { pw.dismiss(); onClick() }
                 if (onLong != null) setOnLongClickListener { pw.dismiss(); onLong(); true }
-            }, LinearLayout.LayoutParams(dp(50), dp(40)))
+            }, LinearLayout.LayoutParams(cell, cell))
         }
+        fun divider() = strip.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
+            LinearLayout.LayoutParams(dp(1), (cell * 0.6f).toInt()).apply { marginStart = dp(2); marginEnd = dp(2) })
 
-        // En üstte düzenleme modu (açıksa kırmızı; dokununca kapanır), sonra Varsayılan uygulamalar kısayolu; sonra diğerleri
+        // En başta Galerim; sonra düzenleme modu (açıksa kırmızı) ve Varsayılan uygulamalar
+        row(L("Galerim", "My Gallery"), R.drawable.ic_gallery) { openGallery() }
         row(if (editMode) L("Düzenleme modunu kapat", "Exit edit mode") else L("Düzenleme modu", "Edit mode"), R.drawable.ic_menu_edit_mode,
             if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
-        row(L("Varsayılan uygulamalar", "Default apps"), R.drawable.ic_menu_default_apps) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+        // Dokun: Varsayılan uygulamalar. Basılı tut: Geliştirici seçenekleri kısayolu.
+        row(L("Varsayılan uygulamalar (basılı tut: Geliştirici seçenekleri)", "Default apps (hold: Developer options)"), R.drawable.ic_menu_default_apps,
+            onLong = { openDeveloperOptions() }) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
 
-        box.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                topMargin = dp(3); bottomMargin = dp(3); marginStart = dp(10); marginEnd = dp(10)
-            })
+        divider()
 
         row(L("Link klasörünün konumu", "Link folder location"), R.drawable.ic_menu_link_folder) { pickLinkFolder() }
         row(L("Düzeni yedekle", "Back up layout"), R.drawable.ic_menu_backup) { backupLayout() }
         row(L("Düzeni geri al", "Restore layout"), R.drawable.ic_menu_restore) { confirmRestore() }
         row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
 
+        // Üst çubuğun hemen altı (çubuğun alt boşluğunun içine biraz girer)
+        pw.showAsDropDown(topBar, 0, -dp(4))
+    }
 
-        pw.showAsDropDown(anchor, 0, dp(4), Gravity.START)
+    /** Geliştirici seçenekleri ekranı. Seçenekler hiç açılmamışsa Android bu ekranı açmaz. */
+    private fun openDeveloperOptions() {
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        catch (e: Exception) { toast(L("Geliştirici seçenekleri kapalı (Ayarlar > Telefon hakkında > Derleme numarası)", "Developer options are off (Settings > About phone > Build number)")) }
     }
 
     // ---------- Link klasörü konumu ----------
@@ -1125,7 +1124,9 @@ class MainActivity : Activity() {
         const val REQ_SEND = 5
         const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
-        const val BAR_BTN = 40            // üst hap düğmesi (dp): 6 düğme + arama dar ekrana sığar
+        const val BAR_BTN = 46            // üst hap düğmesi (dp): 5 büyük düğme + arama
+        const val BAR_PAD = 4             // düğme iç boşluğu (dp): simge = 46 - 8 = 38dp
+        const val QS_GREEN = 0xFF4CE08A.toInt()   // paylaşıma açıkken simge rengi
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2
         const val ACTIVE_RED = 0xCC8B0000.toInt()   // koyu kırmızı: düzenleme modu ve Hızlı Paylaş açıkken

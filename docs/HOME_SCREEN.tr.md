@@ -7,22 +7,22 @@
 - **Basılı tut:** işlev başlayana kadar parmağını öğede tut.
 - **Üst çubuk:** ana ekranın üstündeki çubuk.
 
-Üst çubukta soldan sağa şu öğeler vardır: kamera, menü, gün sayısı, arama kutusu, Galerim, klasör, kalem.
+Üst çubukta soldan sağa şu öğeler vardır: kamera, menü, paylaşıma aç, arama kutusu, klasör, kalem.
 
 ## Üst çubuk
 
 ### Kamera simgesi
 - Varsayılan kamerayı açmak için kamera simgesine dokun.
 
-### Gün sayısı (Hızlı Paylaş)
-Simge, ayın gününü gösterir. Yeşil sayı, Hızlı Paylaş'ın açık olduğunu gösterir. Beyaz sayı, kapalı olduğunu gösterir.
+### Paylaşıma aç simgesi (Hızlı Paylaş)
+Yeşil simge, Hızlı Paylaş'ın açık olduğunu gösterir. Beyaz simge, kapalı olduğunu gösterir.
 
-- Hızlı Paylaş'ı açmak veya kapatmak için gün sayısına dokun.
+- Hızlı Paylaş'ı açmak veya kapatmak için simgeye dokun.
 - Yeniden dokunmadan önce 2 saniye bekle.
-- Açık cihazları görmek için gün sayısını basılı tut.
+- Açık cihazları görmek için simgeyi basılı tut.
 
 Bir cihaza dosya göndermek için:
-1. Gün sayısını basılı tut.
+1. Simgeyi basılı tut.
 2. Cihazın adına dokun.
 3. Dosyaları seç.
 
@@ -31,7 +31,7 @@ Dosyalar o cihazın Download klasörüne gider. Basılı tutmak Hızlı Paylaş'
 Uygulamanın dosya izni yoksa izin ekranı açılır. İzni ver.
 
 ### Arama kutusu
-Kutu boşken günün adını gösterir.
+Kutu boşken ayın kaçı olduğunu ve günün adını birlikte gösterir (örnek: 14 Pazartesi).
 
 - Aramak için kutuya metin yaz.
 - Bir kişiyi aramak için sonuçlarda kişiye dokun.
@@ -47,17 +47,18 @@ Kutu boşken günün adını gösterir.
 ### Kalem simgesi
 - Notlarım'ı açmak için kalem simgesine dokun.
 
-### Menü ve Galerim simgeleri
-- Menüyü açmak için üç çizgi simgesine dokun.
-- Galerim'i açmak için Galerim simgesine dokun.
+### Menü simgesi
+- Menüyü açmak için üç çizgi simgesine dokun. Menü, üst çubuğun hemen altında yatay bir satır olarak açılır.
+- Galerim menünün en başındadır.
 
-## Klasör simgesi menüsü
-Menü yalnızca simge gösterir.
+## Menü
+Menü yalnızca simge gösterir. Simgeler soldan sağa sıralanır.
 
 | Öğe | Dokununca sonuç |
 |---|---|
+| Galerim | Galerim açılır. |
 | Düzenleme modu | Düzenleme modu açılır veya kapanır. |
-| Varsayılan uygulamalar | Android'in varsayılan uygulamalar ekranı açılır. |
+| Varsayılan uygulamalar | Android'in varsayılan uygulamalar ekranı açılır. Basılı tutunca Geliştirici seçenekleri açılır. |
 | Link klasörünün konumu | Klasör seçici açılır. Uygulama dosyalarını taşımaz. |
 | Düzeni yedekle | Uygulama, ana ekran düzenini kaydeder. |
 | Düzeni geri al | Uygulama, kayıtlı düzeni hemen geri yükler. |

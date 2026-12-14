@@ -405,7 +405,7 @@ class MainActivity : Activity() {
         // Kamera düğmesi (en solda): yalnızca varsayılan kamerayı açar
         val camBtn = barButton(R.drawable.ic_camera, L("Kamera", "Camera")).apply { setOnClickListener { openCamera() } }
         pill.addView(camBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
-        // Menü düğmesi (kameranın sağında): klasör simgesine basılı tutunca açılan menüyle aynı
+        // Menü düğmesi (kameranın sağında)
         val menuBtn = barButton(R.drawable.ic_menu_lines, L("Menü", "Menu")).apply { setOnClickListener { showSettingsMenu(this) } }
         pill.addView(menuBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
         // Hızlı Paylaş düğmesi (menünün yanında): dokun = aç/kapat. Açıkken simge "ON" olur (renk değişmez).
@@ -433,9 +433,8 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 setColor(0)
             }
-            // Dokun: Dosyalarım açılır (düzenleme modunda klasör seçici). Basılı tut: menü (düzenleme modu, ayarlar...)
+            // Dokun: Dosyalarım açılır (düzenleme modunda klasör seçici). Menü yalnızca menü düğmesinden açılır.
             setOnClickListener { if (editMode) showFolderPicker() else openFiles() }
-            setOnLongClickListener { showSettingsMenu(this); true }
         }
         pill.addView(galleryBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
         pill.addView(actionBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
@@ -554,7 +553,7 @@ class MainActivity : Activity() {
         override fun draw(c: Canvas) {
             val b = bounds
             if (b.isEmpty) return
-            paint.textSize = b.height() * 0.78f
+            paint.textSize = b.height() * 0.92f   // rakam yüksekliği diğer simgelerle aynı
             val w = paint.measureText(text)
             val maxW = b.width() * 0.96f
             if (w > maxW) paint.textSize = paint.textSize * maxW / w
@@ -711,7 +710,7 @@ class MainActivity : Activity() {
         row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
 
 
-        pw.showAsDropDown(anchor, 0, dp(4), if (anchor === actionBtn) Gravity.END else Gravity.START)
+        pw.showAsDropDown(anchor, 0, dp(4), Gravity.START)
     }
 
     // ---------- Link klasörü konumu ----------

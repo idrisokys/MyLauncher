@@ -42,7 +42,7 @@ Kutu boşken günün adını gösterir.
 
 ### Klasör simgesi
 - Dosyalarım'ı açmak için klasör simgesine dokun.
-- Menüyü açmak için klasör simgesini basılı tut.
+- Menüyü açmak için menü simgesine dokun.
 
 ### Kalem simgesi
 - Notlarım'ı açmak için kalem simgesine dokun.

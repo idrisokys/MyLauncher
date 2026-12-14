@@ -42,7 +42,7 @@ When the box is empty, it shows the name of the day.
 
 ### Folder icon
 - To open My Files, touch the folder icon.
-- To open the menu, touch and hold the folder icon.
+- To open the menu, tap the menu icon.
 
 ### Pencil icon
 - To open My Notes, touch the pencil icon.

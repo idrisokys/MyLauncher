@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Link klasörü: boş çizgili klasör + kısa çizgi -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M3,6 H9 L11,8 H21 V19 H3 Z" />
+        android:pathData="M3,7 C3,5.8 3.8,5 5,5 H9 C9.6,5 10,5.2 10.4,5.7 L11.5,7 C11.9,7.5 12.3,8 13,8 H19 C20.2,8 21,8.8 21,10 V17 C21,18.2 20.2,19 19,19 H5 C3.8,19 3,18.2 3,17 Z" />
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M8,13.5 H16 M13,10.5 L16,13.5 L13,16.5" />
+        android:pathData="M10,13.5 H14" />
 </vector>

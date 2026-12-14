@@ -185,7 +185,7 @@ open class FilesActivity : Activity() {
         crumbL.removeAllViews()
         fun chev() = ImageView(this).apply { setImageDrawable(Icons.chevron()); setColorFilter(0xFF888888.toInt()) }
         val last = cur ?: return
-        crumbL.addView(ImageView(this).apply { setImageDrawable(Icons.homeColor()); setOnClickListener { if (pendingShare != null) browse(root) else home() } }, dp(34), dp(34))
+        crumbL.addView(ImageView(this).apply { setImageResource(R.drawable.ic_home); setOnClickListener { if (pendingShare != null) browse(root) else home() } }, dp(34), dp(34))
         crumbL.addView(chev(), dp(24), dp(24))
         crumbL.addView(ImageView(this).apply { setImageDrawable(Icons.folder()); setOnClickListener { browse(root) } }, dp(34), dp(34))
         val chain = ArrayList<File>(); var f: File? = last
@@ -225,7 +225,7 @@ open class FilesActivity : Activity() {
             if (long != null) t.setOnLongClickListener { long(); true }
             g.addView(t, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
-        tile("", L("Ana bellek", "Internal storage"), "", { browse(root) }, null, Icons.homeColor())
+        tile("", L("Ana bellek", "Internal storage"), "", { browse(root) }, null, getDrawable(R.drawable.ic_home))
         tile("📥", L("İndirilenler", "Downloads"), "", { browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) }, null, Icons.folder())
         pinList().filter { it.exists() }.forEach { f ->
             tile("", f.name, "", {

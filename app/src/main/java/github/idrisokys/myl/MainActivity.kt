@@ -657,7 +657,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(strip)
-            background = GradientDrawable().apply { setColor(0x66000000); cornerRadius = dp(BAR_HEIGHT / 2 + 2).toFloat() }   // üst hapla aynı yarı saydam zemin
+            background = GradientDrawable().apply { setColor(0xB3000000.toInt()); cornerRadius = dp(BAR_HEIGHT / 2 + 2).toFloat() }   // menü zemini: üst haptan daha az şeffaf
         }
         val holder = FrameLayout(this).apply {
             setPadding(dp(6), 0, dp(6), dp(6))
@@ -1132,7 +1132,7 @@ class MainActivity : Activity() {
         const val REQ_LINKDIR = 6
         const val BAR_BTN = 48            // üst hap düğmesi (dp): 4 düğme + arama
         const val BAR_PAD = 8             // düğme iç boşluğu (dp): simge = 48 - 16 = 32dp
-        const val BAR_HEIGHT = 54         // üst hapın iç yüksekliği (dp)
+        const val BAR_HEIGHT = 50         // üst hapın iç yüksekliği (dp)
         const val ICON_DP = 50            // ana ekran simgeleri (dp)
         const val LABEL_SP = 12f          // ana ekran simge yazısı
         const val MENU_CELL = 54          // menü simge hücresi yüksekliği (dp)

@@ -173,7 +173,7 @@ class MainActivity : Activity() {
     private val collator: Collator = Collator.getInstance(Locale.getDefault())
     private val trLocale: Locale = Locale.forLanguageTag("tr-TR")
     private val density by lazy { resources.displayMetrics.density }
-    private val iconPx by lazy { dp(56) }
+    private val iconPx by lazy { dp(ICON_DP) }
 
     // ---------- UI ----------
     private lateinit var root: LinearLayout
@@ -657,7 +657,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(strip)
-            background = GradientDrawable().apply { setColor(0xFF2A2A2A.toInt()); cornerRadius = dp(26).toFloat() }
+            background = GradientDrawable().apply { setColor(0x66000000); cornerRadius = dp(BAR_HEIGHT / 2 + 2).toFloat() }   // üst hapla aynı yarı saydam zemin
         }
         val holder = FrameLayout(this).apply {
             setPadding(dp(6), 0, dp(6), dp(6))
@@ -666,14 +666,13 @@ class MainActivity : Activity() {
         val pw = PopupWindow(holder, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         pw.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         pw.isOutsideTouchable = true
-        pw.elevation = dp(8).toFloat()
-
+        
         // 6 simge ekran genişliğine eşit bölünür (böylece sonuncusu en sağda durur); yükseklik en fazla 60dp.
         val count = 6
         val avail = resources.displayMetrics.widthPixels - dp(12 + 8 + 4)   // kenar boşlukları + bir ayırıcı payı
         val cellW = avail / count
-        val cell = minOf(dp(60), cellW)
-        val pad = dp(12)
+        val cell = minOf(dp(MENU_CELL), cellW)
+        val pad = dp(MENU_PAD)
 
         val sel = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, sel, true)
@@ -1133,7 +1132,11 @@ class MainActivity : Activity() {
         const val REQ_LINKDIR = 6
         const val BAR_BTN = 48            // üst hap düğmesi (dp): 4 düğme + arama
         const val BAR_PAD = 8             // düğme iç boşluğu (dp): simge = 48 - 16 = 32dp
-        const val BAR_HEIGHT = 60         // üst hapın iç yüksekliği (dp)
+        const val BAR_HEIGHT = 54         // üst hapın iç yüksekliği (dp)
+        const val ICON_DP = 50            // ana ekran simgeleri (dp)
+        const val LABEL_SP = 12f          // ana ekran simge yazısı
+        const val MENU_CELL = 54          // menü simge hücresi yüksekliği (dp)
+        const val MENU_PAD = 11           // menü simge iç boşluğu (dp): simge = 54 - 22 = 32dp
         const val HINT_SP = 22f           // boş arama kutusundaki gün yazısı
         const val TYPE_SP = 17f           // arama kutusuna yazılan metin
         const val BAR_FG = 0xAAFFFFFF.toInt()     // gün yazısı ve simge çizgileri (aynı renk)
@@ -1254,9 +1257,9 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(10), dp(2), dp(6))
         }
         val iv = ImageView(this)
-        cell.addView(iv, LinearLayout.LayoutParams(dp(56), dp(56)))
+        cell.addView(iv, LinearLayout.LayoutParams(dp(ICON_DP), dp(ICON_DP)))
         val tv = TextView(this).apply {
-            textSize = 13f
+            textSize = LABEL_SP
             setTextColor(Color.WHITE)
             setShadowLayer(4f, 0f, 1f, 0xAA000000.toInt())
             maxLines = 1

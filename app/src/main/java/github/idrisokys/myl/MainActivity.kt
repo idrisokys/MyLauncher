@@ -10,6 +10,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ComponentName
+import android.content.res.ColorStateList
 import android.content.ContentUris
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -195,6 +196,7 @@ class MainActivity : Activity() {
     /** Üst haptaki yuvarlak simge düğmesi. */
     private fun barButton(icon: Int, label: String) = ImageView(this).apply {
         setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(BAR_FG)
         contentDescription = label
         setPadding(dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD))
         background = GradientDrawable().apply {
@@ -388,7 +390,7 @@ class MainActivity : Activity() {
         bar.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         search = EditText(this).apply {
             setTextColor(Color.WHITE)
-            setHintTextColor(0xAAFFFFFF.toInt())
+            setHintTextColor(BAR_FG)
             hint = todayHint()
             textSize = HINT_SP     // boşken gün yazısı büyük; yazarken TYPE_SP
             setSingleLine()
@@ -430,6 +432,7 @@ class MainActivity : Activity() {
         }
         actionBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_menu_folder)
+            imageTintList = ColorStateList.valueOf(BAR_FG)
             contentDescription = L("Dosyalarım", "My Files")
             setPadding(dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD), dp(BAR_PAD))
             background = GradientDrawable().apply {
@@ -579,8 +582,8 @@ class MainActivity : Activity() {
 
     private fun updateQsBtn() {
         if (!::qsBtn.isInitialized) return
-        // Kapalıyken beyaz, açıkken yeşil
-        qsBtn.setColorFilter(if (qsOn()) QS_GREEN else Color.WHITE)
+        // Kapalıyken gün yazısının rengi, açıkken yeşil
+        qsBtn.imageTintList = ColorStateList.valueOf(if (qsOn()) QS_GREEN else BAR_FG)
     }
 
     /** Dokunuş: açıksa kapatır, kapalıysa açar. Önceki işlemin üzerinden QS_COOLDOWN_MS geçmeden yeni işlem yapılmaz. */
@@ -675,7 +678,7 @@ class MainActivity : Activity() {
         val sel = TypedValue()
         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, sel, true)
         // Sadece ikon: yazı yok, erişilebilirlik için contentDescription var
-        fun row(label: String, icon: Int, color: Int = Color.WHITE, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+        fun row(label: String, icon: Int, color: Int = BAR_FG, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
             strip.addView(ImageView(this).apply {
                 setImageDrawable(getDrawable(icon)!!.mutate().apply { setTint(color) })
                 contentDescription = label
@@ -704,7 +707,7 @@ class MainActivity : Activity() {
         row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
         // Açıkken kırmızı
         row(if (editMode) L("Düzenleme modunu kapat", "Exit edit mode") else L("Düzenleme modu", "Edit mode"), R.drawable.ic_menu_edit_mode,
-            if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
+            if (editMode) MENU_ACTIVE else BAR_FG) { setEditMode(!editMode) }
 
         // Üst çubuğun hemen altı (çubuğun alt boşluğunun içine biraz girer)
         pw.showAsDropDown(topBar, 0, -dp(4))
@@ -1133,6 +1136,7 @@ class MainActivity : Activity() {
         const val BAR_HEIGHT = 60         // üst hapın iç yüksekliği (dp)
         const val HINT_SP = 22f           // boş arama kutusundaki gün yazısı
         const val TYPE_SP = 17f           // arama kutusuna yazılan metin
+        const val BAR_FG = 0xAAFFFFFF.toInt()     // gün yazısı ve simge çizgileri (aynı renk)
         const val QS_GREEN = 0xFF4CE08A.toInt()   // paylaşıma açıkken simge rengi
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2

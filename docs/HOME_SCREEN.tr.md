@@ -7,12 +7,9 @@
 - **Basılı tut:** işlev başlayana kadar parmağını öğede tut.
 - **Üst çubuk:** ana ekranın üstündeki çubuk.
 
-Üst çubukta soldan sağa şu öğeler vardır: kamera, menü, paylaşıma aç, arama kutusu, klasör, kalem.
+Üst çubukta soldan sağa şu öğeler vardır: menü, paylaşıma aç, arama kutusu (gün), klasör, kalem.
 
 ## Üst çubuk
-
-### Kamera simgesi
-- Varsayılan kamerayı açmak için kamera simgesine dokun.
 
 ### Paylaşıma aç simgesi (Hızlı Paylaş)
 Yeşil simge, Hızlı Paylaş'ın açık olduğunu gösterir. Beyaz simge, kapalı olduğunu gösterir.
@@ -42,10 +39,10 @@ Kutu boşken ayın kaçı olduğunu ve günün adını birlikte gösterir (örne
 
 ### Klasör simgesi
 - Dosyalarım'ı açmak için klasör simgesine dokun.
-- Menüyü açmak için menü simgesine dokun.
 
 ### Kalem simgesi
 - Notlarım'ı açmak için kalem simgesine dokun.
+- Link klasörünü seçmek için kalem simgesini basılı tut. Uygulama dosyalarını taşımaz.
 
 ### Menü simgesi
 - Menüyü açmak için üç çizgi simgesine dokun. Menü, üst çubuğun hemen altında yatay bir satır olarak açılır.
@@ -57,12 +54,11 @@ Menü yalnızca simge gösterir. Simgeler soldan sağa sıralanır.
 | Öğe | Dokununca sonuç |
 |---|---|
 | Galerim | Galerim açılır. |
-| Düzenleme modu | Düzenleme modu açılır veya kapanır. |
+| Kamera | Varsayılan kamera açılır. |
 | Varsayılan uygulamalar | Android'in varsayılan uygulamalar ekranı açılır. Basılı tutunca Geliştirici seçenekleri açılır. |
-| Link klasörünün konumu | Klasör seçici açılır. Uygulama dosyalarını taşımaz. |
-| Düzeni yedekle | Uygulama, ana ekran düzenini kaydeder. |
-| Düzeni geri al | Uygulama, kayıtlı düzeni hemen geri yükler. |
+| Düzeni yedekle | Uygulama, ana ekran düzenini kaydeder. Basılı tutunca kayıtlı düzeni hemen geri yükler. |
 | Ayarlar | Android ayarlar ekranı açılır. |
+| Düzenleme modu | Düzenleme modu açılır veya kapanır. |
 
 ## Uygulama ızgarası
 - Bir uygulamayı veya klasörü açmak için ona dokun.

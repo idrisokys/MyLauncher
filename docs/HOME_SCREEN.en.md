@@ -7,12 +7,9 @@
 - **Touch and hold:** keep your finger on an item until the function starts.
 - **Top bar:** the bar at the top of the home screen.
 
-The top bar has these items, from left to right: camera, menu, open for sharing, search box, folder, pencil.
+The top bar has these items, from left to right: menu, open for sharing, search box (day), folder, pencil.
 
 ## Top bar
-
-### Camera icon
-- To open the default camera app, touch the camera icon.
 
 ### Open for sharing icon (Quick Share)
 A green icon shows that Quick Share is on. A white icon shows that it is off.
@@ -42,10 +39,10 @@ When the box is empty, it shows the day of the month and the name of the day (ex
 
 ### Folder icon
 - To open My Files, touch the folder icon.
-- To open the menu, tap the menu icon.
 
 ### Pencil icon
 - To open My Notes, touch the pencil icon.
+- To select the Link folder, touch and hold the pencil icon. The app does not move your files.
 
 ### Menu icon
 - To open the menu, touch the three-line icon. The menu opens as one horizontal row directly below the top bar.
@@ -57,12 +54,11 @@ The menu shows only icons, from left to right.
 | Item | Result when you touch it |
 |---|---|
 | My Gallery | My Gallery opens. |
-| Edit mode | Edit mode starts or stops. |
+| Camera | The default camera app opens. |
 | Default apps | The Android default apps screen opens. Touch and hold to open Developer options. |
-| Link folder location | A folder selector opens. The app does not move your files. |
-| Back up layout | The app saves the home screen layout. |
-| Restore layout | The app restores the saved layout immediately. |
+| Back up layout | The app saves the home screen layout. Touch and hold to restore the saved layout immediately. |
 | Settings | The Android settings screen opens. |
+| Edit mode | Edit mode starts or stops. |
 
 ## App grid
 - To open an app or a folder, touch it.

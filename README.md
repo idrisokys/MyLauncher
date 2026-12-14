@@ -35,13 +35,11 @@ Tam anlatım için [Ana ekranın kullanımı](docs/HOME_SCREEN.tr.md) belgesini 
 
 | Öğe | Dokun | Basılı tut |
 |---|---|---|
-| Kamera | Varsayılan kamera açılır | Yok |
 | Menü (üç çizgi) | Menü açılır | Yok |
-| Gün sayısı | Hızlı Paylaş açılır veya kapanır | Açık cihazlar gösterilir |
+| Paylaşıma aç | Hızlı Paylaş açılır veya kapanır | Açık cihazlar gösterilir |
 | Arama kutusu | Aramak için metin yaz | Yok |
-| Galerim | Galerim açılır | Yok |
-| Klasör | Dosyalarım açılır | Menü açılır |
-| Kalem | Notlarım açılır | Yok |
+| Klasör | Dosyalarım açılır | Yok |
+| Kalem | Notlarım açılır | Link klasörü seçici açılır |
 
 ## Hızlı Paylaş
 

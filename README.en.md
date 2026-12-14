@@ -35,13 +35,11 @@ The top bar has seven items. Touch an item to start its main function. Touch and
 
 | Item | Touch | Touch and hold |
 |---|---|---|
-| Camera | Opens the default camera | None |
 | Menu (three lines) | Opens the menu | None |
-| Day number | Turns Quick Share on or off | Shows the available devices |
+| Open for sharing | Sets Quick Share to on or off | Shows the available devices |
 | Search box | Type text to search | None |
-| My Gallery | Opens My Gallery | None |
-| Folder | Opens My Files | Opens the menu |
-| Pencil | Opens My Notes | None |
+| Folder | Opens My Files | None |
+| Pencil | Opens My Notes | Opens the Link folder selector |
 
 ## Quick Share
 

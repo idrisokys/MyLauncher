@@ -372,7 +372,7 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(4), dp(6))   // 5 büyük düğme varken aramaya yer kalsın
+            setPadding(dp(4), dp(6), dp(4), dp(6))
         }
         topBar = bar
         // Tüm düğmeler ve arama kutusu tek parça yarı saydam hap içinde
@@ -381,7 +381,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(2), dp(2), dp(2))
             background = GradientDrawable().apply {
-                cornerRadius = dp(25).toFloat()
+                cornerRadius = dp(BAR_HEIGHT / 2 + 2).toFloat()
                 setColor(0x66000000)
             }
         }
@@ -390,7 +390,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(0xAAFFFFFF.toInt())
             hint = todayHint()
-            textSize = 16f
+            textSize = HINT_SP     // boşken gün yazısı büyük; yazarken TYPE_SP
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEND
             setPadding(dp(4), 0, dp(4), 0)
@@ -402,13 +402,11 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(e: Editable?) {
                     val g = if (e.isNullOrEmpty()) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
                     if (gravity != g) gravity = g
+                    textSize = if (e.isNullOrEmpty()) HINT_SP else TYPE_SP
                 }
             })
         }
-        // Kamera düğmesi (en solda): yalnızca varsayılan kamerayı açar
-        val camBtn = barButton(R.drawable.ic_camera, L("Kamera", "Camera")).apply { setOnClickListener { openCamera() } }
-        pill.addView(camBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
-        // Menü düğmesi (kameranın sağında)
+        // Menü düğmesi (en solda). Kamera menünün içindedir.
         val menuBtn = barButton(R.drawable.ic_menu_lines, L("Menü", "Menu")).apply { setOnClickListener { showSettingsMenu(this) } }
         pill.addView(menuBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
         // Paylaşıma aç düğmesi (menünün yanında): dokun = aç/kapat. Açıkken simge yeşil olur.
@@ -424,9 +422,12 @@ class MainActivity : Activity() {
             setOnLongClickListener { openSendPopup(); true }                                          // basılı tut: açık cihazlar penceresi (her basışta yeniden taranır)
         }
         pill.addView(qsBtn, LinearLayout.LayoutParams(dp(BAR_BTN), dp(BAR_BTN)))
-        pill.addView(search, LinearLayout.LayoutParams(0, dp(46), 1f))
+        pill.addView(search, LinearLayout.LayoutParams(0, dp(BAR_HEIGHT), 1f))
 
-        notesBtn = barButton(R.drawable.ic_edit, L("Notlarım", "My Notes")).apply { setOnClickListener { openNotes() } }
+        notesBtn = barButton(R.drawable.ic_edit, L("Notlarım", "My Notes")).apply {
+            setOnClickListener { openNotes() }
+            setOnLongClickListener { pickLinkFolder(); true }   // basılı tut: Link klasörü seçim ekranı
+        }
         actionBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_menu_folder)
             contentDescription = L("Dosyalarım", "My Files")
@@ -664,10 +665,11 @@ class MainActivity : Activity() {
         pw.isOutsideTouchable = true
         pw.elevation = dp(8).toFloat()
 
-        // 7 simge ekran genişliğine eşit bölünür; en fazla 60dp. Simgeler olabildiğince büyük, dar ekranda satır kayar.
-        val count = 7
+        // 6 simge ekran genişliğine eşit bölünür (böylece sonuncusu en sağda durur); yükseklik en fazla 60dp.
+        val count = 6
         val avail = resources.displayMetrics.widthPixels - dp(12 + 8 + 4)   // kenar boşlukları + bir ayırıcı payı
-        val cell = minOf(dp(60), avail / count)
+        val cellW = avail / count
+        val cell = minOf(dp(60), cellW)
         val pad = dp(7)
 
         val sel = TypedValue()
@@ -682,25 +684,27 @@ class MainActivity : Activity() {
                 if (sel.resourceId != 0) setBackgroundResource(sel.resourceId)
                 setOnClickListener { pw.dismiss(); onClick() }
                 if (onLong != null) setOnLongClickListener { pw.dismiss(); onLong(); true }
-            }, LinearLayout.LayoutParams(cell, cell))
+            }, LinearLayout.LayoutParams(cellW, cell))
         }
         fun divider() = strip.addView(View(this).apply { setBackgroundColor(0x33FFFFFF) },
             LinearLayout.LayoutParams(dp(1), (cell * 0.6f).toInt()).apply { marginStart = dp(2); marginEnd = dp(2) })
 
-        // En başta Galerim; sonra düzenleme modu (açıksa kırmızı) ve Varsayılan uygulamalar
+        // Galerim, Kamera, Varsayılan uygulamalar | Düzeni yedekle, Ayarlar, Düzenleme modu (en sağda)
         row(L("Galerim", "My Gallery"), R.drawable.ic_gallery) { openGallery() }
-        row(if (editMode) L("Düzenleme modunu kapat", "Exit edit mode") else L("Düzenleme modu", "Edit mode"), R.drawable.ic_menu_edit_mode,
-            if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
+        row(L("Kamera", "Camera"), R.drawable.ic_camera) { openCamera() }
         // Dokun: Varsayılan uygulamalar. Basılı tut: Geliştirici seçenekleri kısayolu.
         row(L("Varsayılan uygulamalar (basılı tut: Geliştirici seçenekleri)", "Default apps (hold: Developer options)"), R.drawable.ic_menu_default_apps,
             onLong = { openDeveloperOptions() }) { safeStart(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
 
         divider()
 
-        row(L("Link klasörünün konumu", "Link folder location"), R.drawable.ic_menu_link_folder) { pickLinkFolder() }
-        row(L("Düzeni yedekle", "Back up layout"), R.drawable.ic_menu_backup) { backupLayout() }
-        row(L("Düzeni geri al", "Restore layout"), R.drawable.ic_menu_restore) { confirmRestore() }
+        // Dokun: düzeni kaydet. Basılı tut: kayıtlı düzeni geri yükle.
+        row(L("Düzeni yedekle (basılı tut: geri al)", "Back up layout (hold: restore)"), R.drawable.ic_menu_backup,
+            onLong = { confirmRestore() }) { backupLayout() }
         row(L("Ayarlar", "Settings"), R.drawable.ic_settings) { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+        // Açıkken kırmızı
+        row(if (editMode) L("Düzenleme modunu kapat", "Exit edit mode") else L("Düzenleme modu", "Edit mode"), R.drawable.ic_menu_edit_mode,
+            if (editMode) MENU_ACTIVE else Color.WHITE) { setEditMode(!editMode) }
 
         // Üst çubuğun hemen altı (çubuğun alt boşluğunun içine biraz girer)
         pw.showAsDropDown(topBar, 0, -dp(4))
@@ -1124,8 +1128,11 @@ class MainActivity : Activity() {
         const val REQ_SEND = 5
         const val REFRESH_MIN_MS = 400L            // refreshWindow art arda (onResume + odak) iki kez çalışmasın
         const val REQ_LINKDIR = 6
-        const val BAR_BTN = 46            // üst hap düğmesi (dp): 5 büyük düğme + arama
-        const val BAR_PAD = 4             // düğme iç boşluğu (dp): simge = 46 - 8 = 38dp
+        const val BAR_BTN = 48            // üst hap düğmesi (dp): 4 düğme + arama
+        const val BAR_PAD = 5             // düğme iç boşluğu (dp): simge = 48 - 10 = 38dp
+        const val BAR_HEIGHT = 60         // üst hapın iç yüksekliği (dp)
+        const val HINT_SP = 22f           // boş arama kutusundaki gün yazısı
+        const val TYPE_SP = 17f           // arama kutusuna yazılan metin
         const val QS_GREEN = 0xFF4CE08A.toInt()   // paylaşıma açıkken simge rengi
         const val MAX_CONTACTS = 2  // kişi ve uygulamalardan en fazla 2 sonuç
         const val MAX_APPS = 2

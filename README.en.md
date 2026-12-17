@@ -103,12 +103,7 @@ If `cargo-ndk` is not installed, the app still builds. The app then uses the Kot
 
 ### Signing
 
-1. Copy `keystore.properties.example` to `keystore.properties`.
-2. Enter your own keystore data in the new file.
-
-If `keystore.properties` does not exist, Gradle signs the release APK with the debug key.
-
-Do not add `keystore.properties` to Git.
+Debug and release builds are signed with `app/sabit.keystore`, which is kept in the repo so every version installs over the previous one. No extra setup is needed.
 
 ### Automatic build (CI)
 

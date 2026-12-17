@@ -103,12 +103,7 @@ Uygulamayı bilgisayarında derlemek için:
 
 ### İmzalama
 
-1. `keystore.properties.example` dosyasını `keystore.properties` olarak kopyala.
-2. Yeni dosyaya kendi keystore bilgilerini yaz.
-
-`keystore.properties` dosyası yoksa Gradle, release APK'yı debug anahtarıyla imzalar.
-
-`keystore.properties` dosyasını Git'e ekleme.
+Debug ve release derlemeleri `app/sabit.keystore` ile imzalanır. Bu dosya depoda durur, böylece her sürüm öncekinin üstüne kurulur. Ek ayar gerekmez.
 
 ### Otomatik derleme (CI)
 

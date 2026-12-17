@@ -168,7 +168,7 @@ Bu çalışma ortamında Gradle ve Android SDK kurulu olmadığı için APK derl
 3. Gradle Sync tamamlandıktan sonra Terminal'de proje kökünde `gradle assembleRelease` çalıştırın veya Android Studio'da **Build > Generate App Bundles or APKs > Build APKs** seçin.
 4. APK yolu: `app/build/outputs/apk/release/`.
 
-> Not: İmzalama anahtarınız varsa `keystore.properties` dosyasını proje köküne ekleyin. Dosya yoksa mevcut yapılandırma debug anahtarıyla imzalı release APK üretir; bunu Play Store'a yüklemek için kullanmayın.
+> Not: Debug ve release derlemeleri `app/sabit.keystore` ile imzalanır; bu anahtarı Play Store için kullanmayın.
 
 ## Notlarım: eşitleme ve (i) düğmesi
 - Notlarım'da sağ üstteki bilgi (i) simgesine basılı tutunca Link klasörünü `.onemsiz`'e taşıyan eylem ve `moveAllToOnemsiz()` kaldırıldı; simge artık yalnızca dokununca bilgi menüsünü açar.

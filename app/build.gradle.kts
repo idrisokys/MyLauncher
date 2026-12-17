@@ -1,4 +1,3 @@
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,14 +5,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-
-// İmza bilgileri proje kökündeki keystore.properties dosyasından okunur (git'e EKLEME).
-// Dosya yoksa release APK debug anahtarıyla imzalanır.
-val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
 
 android {
     namespace = "github.idrisokys.myl"
@@ -31,20 +22,13 @@ android {
 
     androidResources { localeFilters += listOf("tr", "en") }
 
+    // Tüm uygulamalarda ortak sabit anahtar: her sürüm eskisinin üstüne kurulur
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-        if (hasReleaseKey) {
-            create("release") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
-            }
+        create("sabit") {
+            storeFile = file("sabit.keystore")
+            storePassword = "webdav123"
+            keyAlias = "webdav"
+            keyPassword = "webdav123"
         }
     }
 
@@ -54,8 +38,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release")
-                            else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sabit")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("sabit")
         }
     }
     compileOptions {

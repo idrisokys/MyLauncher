@@ -12,3 +12,4 @@ keystore.properties
 native/target/
 qshare_core/target/
 app/src/main/jniLibs/
+!app/debug.keystore

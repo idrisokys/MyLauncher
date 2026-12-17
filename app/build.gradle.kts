@@ -32,6 +32,12 @@ android {
     androidResources { localeFilters += listOf("tr", "en") }
 
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseKey) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))

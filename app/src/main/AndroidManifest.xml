@@ -206,7 +206,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="github.idrisokys.myl.files">
         </activity>
-        <!-- Sistem dosya seçicisinde ("Şuradan aç:") Dosyalarım ve Galerim'in görünmesi için: seçim sonucunu geri döndüren ayrı (standart) görevler -->
+        <!-- Sistem dosya seçicisinde ("Şuradan aç:") Dosyalarım ve Geçmiş'in görünmesi için: seçim sonucunu geri döndüren ayrı (standart) görevler -->
         <activity
             android:name=".files.FilesPickActivity"
             android:exported="true"
@@ -225,7 +225,27 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <!-- Galerim seçicisi: (1) Dosyalarım seçicisinin altındaki "Galerim" düğmesinden açılır; (2) sistemin "Fotoğraflar ve videolar"
+        <!-- Sistem dosya seçicisinde ("Şuradan aç:") "Geçmiş" olarak görünür: doğrudan son değişen 100 dosyanın ızgarasıyla açılır -->
+        <activity
+            android:name=".files.HistoryPickActivity"
+            android:exported="true"
+            android:label="@string/lbl_history"
+            android:theme="@style/DeviceTheme"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <!-- Galerim seçicisi: sistemin "Fotoğraflar ve videolar"
              foto seçicisi (PICK_IMAGES) ve eski PICK istekleri için seçenek olarak çıkar ("Her zaman" ile varsayılan yapılabilir). -->
         <activity
             android:name=".gallery.GalleryPickActivity"
@@ -255,21 +275,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="vnd.android.cursor.dir/image" />
                 <data android:mimeType="vnd.android.cursor.dir/video" />
-            </intent-filter>
-            <!-- "Resim seç" isteyen uygulamalar (GET_CONTENT / OPEN_DOCUMENT, image/* ve video/*) -->
-            <intent-filter>
-                <action android:name="android.intent.action.GET_CONTENT" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.OPENABLE" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.OPEN_DOCUMENT" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.OPENABLE" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
         <!-- Varsayılan galeri: kameradan / başka uygulamalardan resim-video açma (VIEW, REVIEW) ve galeri uygulaması (APP_GALLERY).

@@ -3,7 +3,6 @@ package github.idrisokys.myl.files
 import github.idrisokys.myl.L
 import github.idrisokys.myl.Native
 import github.idrisokys.myl.common.*
-import github.idrisokys.myl.gallery.GalleryPickActivity
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -36,11 +35,15 @@ import java.util.*
 open class FilesActivity : Activity() {
     companion object { const val EXTRA_PATH = "github.idrisokys.myl.files.PATH" }
 
+    /** true ise ekran doğrudan Geçmiş ızgarasıyla açılır (sistem dosya seçicisindeki "Geçmiş" girişi). */
+    protected open val startInHistory: Boolean get() = false
+
     private val PINNED_RED = 0xFFB71C1C.toInt()   // sabitlenmiş öğenin üç noktası
     private val bg = 0xFF121212.toInt(); private val bar = 0xFF092C29.toInt(); private val card = 0xFF1E1E1E.toInt()
     private lateinit var titleV: TextView; private lateinit var closeV: ImageView; private lateinit var titleRow: LinearLayout; private lateinit var body: FrameLayout; private lateinit var crumbS: HorizontalScrollView; private lateinit var crumbL: LinearLayout
     private var cur: File? = null; private var list: List<File>? = null; private var listTitle = ""
     private var editMode = false
+    private var inHistory = false   // Geçmiş (son değişen 100 dosya) ızgarası açık
     private lateinit var editV: ImageView   // sağ üstte seçim (düzenleme) modu düğmesi
     private lateinit var searchV: ImageView   // seçim düğmesinin solunda arama düğmesi
     private lateinit var searchBar: LinearLayout; private lateinit var searchEt: EditText
@@ -52,6 +55,7 @@ open class FilesActivity : Activity() {
     private val root: File = Environment.getExternalStorageDirectory()
     private val prefs by lazy { getSharedPreferences("files", 0) }
     private val IMG = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "svg")
+    private val VIDS = setOf("mp4", "mkv", "avi", "mov", "webm", "3gp", "m4v")
     private val TXT = setOf("txt", "md", "log", "json", "xml", "ini", "conf", "cfg", "yml", "yaml", "properties", "js", "css", "kt", "kts", "java", "py", "sh", "gradle", "srt", "tex")
     private val df = SimpleDateFormat("dd HH:mm", Locale.getDefault())
 
@@ -132,6 +136,7 @@ open class FilesActivity : Activity() {
         setContentView(root); home()
         if (s == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handleShare(intent)
         if (s == null) handlePick(intent)
+        if (s == null && startInHistory && !inHistory) openHistory()
         if (s == null) openRequestedPath(intent)
     }
 
@@ -156,12 +161,13 @@ open class FilesActivity : Activity() {
 
     override fun onDestroy() {
         sendPopup?.dispose()
+        histThumbs?.stop()
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
-        if (hasPerm()) { if (cur != null || list != null) refresh(true) }
+        if (hasPerm()) { if (cur != null || list != null || inHistory) refresh(true) }
         else if (!asked) {
             asked = true
             StoragePerm.request(this)
@@ -175,7 +181,7 @@ open class FilesActivity : Activity() {
         crumbS.visibility = if (crumbs) View.VISIBLE else View.GONE
         if (crumbs) buildCrumbs()
         // Seçim modu düğmesi: etkinken açık mor, değilken beyaz; paylaşım kaydı / klasör seçme ekranlarında ve ana listede yok
-        val canEdit = pendingShare == null && !picking && (cur != null || list != null)
+        val canEdit = pendingShare == null && !picking && (cur != null || list != null || inHistory)
         editV.visibility = if (canEdit) View.VISIBLE else View.GONE
         searchV.visibility = if (canEdit && cur != null) View.VISIBLE else View.GONE
         editV.setColorFilter(if (editMode) 0xFFD0BCFF.toInt() else Color.WHITE)
@@ -201,7 +207,7 @@ open class FilesActivity : Activity() {
 
     private fun home() {
         searchGen++; closeSearch(false)
-        cur = null; list = null; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
+        cur = null; list = null; inHistory = false; histGen++; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
         chrome(L("Dosyalarım", "My Files"))
         val g = GridLayout(this).apply { columnCount = 3; setPadding(dp(6), dp(16), dp(6), dp(16)) }
         fun tile(ic: String, name: String, sub: String, click: () -> Unit, long: (() -> Unit)? = null, res: Drawable? = null, dashed: Boolean = false, big: Boolean = false) {
@@ -226,6 +232,7 @@ open class FilesActivity : Activity() {
             g.addView(t, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
         tile("", L("Ana bellek", "Internal storage"), "", { browse(root) }, null, getDrawable(R.drawable.ic_home))
+        tile("", L("Geçmiş", "History"), "", { openHistory() }, null, Icons.history())
         tile("📥", L("İndirilenler", "Downloads"), "", { browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) }, null, Icons.folder())
         pinList().filter { it.exists() }.forEach { f ->
             tile("", f.name, "", {
@@ -251,7 +258,7 @@ open class FilesActivity : Activity() {
         refresh()
     }
 
-    private fun browse(d: File) { searchGen++; cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
+    private fun browse(d: File) { searchGen++; inHistory = false; histGen++; cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
 
     /** Açık klasörün Rust'tan gelen meta verisi (boyut/tarih/alt öğe sayısı); arama listelerinde null. */
     private var metaMap: Map<String, Native.Meta>? = null
@@ -275,6 +282,7 @@ open class FilesActivity : Activity() {
 
     /** Ana thread'den (ör. "tümünü seç") kullanılan kısa yol. */
     private fun items(): List<File> {
+        if (inHistory) return histFiles
         val r = listingOf(cur, list, showHidden, picking, topPins())
         metaMap = r.metas
         return r.files
@@ -296,11 +304,12 @@ open class FilesActivity : Activity() {
     private var curAdapter: BaseAdapter? = null
 
     private fun updateChrome() {
-        chrome(if (editMode) L("${sel.size} seçili", "${sel.size} selected") else if (list != null) listTitle else if (cur == root) L("Ana bellek", "Internal storage") else cur?.name ?: "", cur != null && list == null && !editMode)
+        chrome(if (editMode) L("${sel.size} seçili", "${sel.size} selected") else if (inHistory) L("Geçmiş", "History") else if (list != null) listTitle else if (cur == root) L("Ana bellek", "Internal storage") else cur?.name ?: "", cur != null && list == null && !editMode)
     }
 
     /** Seçim değişince listeyi yeniden kurmadan yerinde günceller (kaydırma bozulmaz, titreme olmaz). */
     private fun selectionChanged() {
+        if (inHistory) { updateChrome(); pickCountV?.text = pickText(); histAdapter?.notifyDataSetChanged(); return }
         val ad = curAdapter
         if (ad == null || curLv?.isAttachedToWindow != true) { refresh(true); return }
         updateChrome()
@@ -310,6 +319,7 @@ open class FilesActivity : Activity() {
 
     /** keepScroll=true: aynı listede kalındığında (seçim, tümünü seç, sil...) kaydırma konumunu korur. */
     private fun refresh(keepScroll: Boolean = false) {
+        if (inHistory) { buildHistory(keepScroll); return }
         val oldLv = curLv
         var sPos = 0; var sTop = 0
         if (keepScroll && oldLv != null && oldLv.isAttachedToWindow) {
@@ -492,18 +502,18 @@ open class FilesActivity : Activity() {
     private fun toggleEditMode() { editMode = !editMode; sel.clear(); refresh(true) }
 
     /** Üç nokta menüsü. Öğe, birden çok seçilenin içindeyse işlem tüm seçilenlere uygulanır. */
-    private fun itemMenu(f: File, anchor: View) {
+    private fun itemMenu(f: File, anchor: View, hist: Boolean = false) {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
         // Sıra: Yeni klasör, Sil, Taşı, Servere Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
-        pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
+        if (!hist) pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
         pm.menu.add(0, 3, 1, L("Sil", "Delete"))
         pm.menu.add(0, 1, 2, L("Taşı", "Move"))
         pm.menu.add(0, 9, 3, L("Servere Taşı", "Move to Server"))
         pm.menu.add(0, 2, 4, L("Paylaş", "Share"))
         pm.menu.add(0, 8, 5, "WhatsApp")
         pm.menu.add(0, 7, 6, L("Ziple", "Zip"))
-        pm.menu.add(0, 5, 7, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
+        if (!hist) pm.menu.add(0, 5, 7, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
         pm.menu.add(0, 6, 8, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
@@ -796,16 +806,107 @@ open class FilesActivity : Activity() {
         }.start()
     }
 
+    // ======================= GEÇMİŞ =======================
+    private var histFiles: List<File> = emptyList()
+    private var histGen = 0
+    private var histScanAt = 0L
+    private var histAdapter: BaseAdapter? = null
+    private var histGrid: GridView? = null
+    private var histThumbs: HistThumbs? = null
+
+    /** Geçmiş: depolamanın tamamındaki gizli olmayan en son değişen 100 dosya, yeniden eskiye, satırda 3 küçük resim. */
+    private fun openHistory() {
+        searchGen++; closeSearch(false)
+        cur = null; list = null; inHistory = true; refreshGen++; editMode = false
+        if (!(pickReq && pickMulti)) sel.clear()
+        histFiles = emptyList(); histGrid = null; histAdapter = null
+        refresh()
+    }
+
+    private fun buildHistory(keepScroll: Boolean) {
+        val gen = ++histGen
+        val pos = if (keepScroll) (histGrid?.takeIf { it.isAttachedToWindow }?.firstVisiblePosition ?: 0) else 0
+        updateChrome()
+        // Önceki liste varsa hemen çizilir (silinenler çıkarılır); tarama bitince güncellenir
+        val shown = histFiles.filter { it.exists() }
+        val missing = shown.size != histFiles.size
+        if (shown.isNotEmpty()) { histFiles = shown; showHistGrid(shown, pos) }
+        else if (histGrid == null) showHistMessage(L("Taranıyor…", "Scanning…"))
+        if (!hasPerm()) return
+        // Seçim modu gibi hızlı yenilemelerde yeniden taranmaz; dosya silindiyse ya da 2 sn geçtiyse taranır
+        if (keepScroll && !missing && shown.isNotEmpty() && System.currentTimeMillis() - histScanAt < 2000) return
+        Thread {
+            val r = RecentFiles.scan(root, 100, { f -> !pickReq || pickAllowed(f) }) { gen != histGen || isFinishing || isDestroyed }
+            runOnUiThread {
+                if (gen != histGen || !inHistory || isFinishing || isDestroyed) return@runOnUiThread
+                val same = histGrid?.isAttachedToWindow == true && r.map { it.path } == histFiles.map { it.path }
+                histFiles = r; histScanAt = System.currentTimeMillis()
+                if (r.isEmpty()) showHistMessage(L("Dosya yok", "No files"))
+                else if (!same) showHistGrid(r, if (keepScroll) pos else 0)
+            }
+        }.start()
+    }
+
+    private fun showHistMessage(m: String) {
+        histGrid = null; histAdapter = null
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(tv(m, 17f, 0xFF999999.toInt()).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (pickReq) wrap.addView(pickBar(), -1, dp(52))
+        body.removeAllViews(); body.addView(wrap)
+    }
+
+    private fun showHistGrid(files: List<File>, pos: Int) {
+        val th = histThumbs ?: HistThumbs(this).also { histThumbs = it }
+        val gv = GridView(this).apply {
+            numColumns = 3; horizontalSpacing = dp(2); verticalSpacing = dp(2)
+            stretchMode = GridView.STRETCH_COLUMN_WIDTH; setBackgroundColor(Color.TRANSPARENT)
+        }
+        val ad = object : BaseAdapter() {
+            override fun getCount() = files.size
+            override fun getItem(p: Int) = files[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, v: View?, parent: ViewGroup?): View {
+                val f = files[p]
+                val c = (v as? HistCell) ?: HistCell(this@FilesActivity)
+                val ext = f.extension.lowercase(); val vid = ext in VIDS
+                c.tag = f.path
+                c.setVideo(vid)
+                c.setSel(editMode || (pickReq && pickMulti), f in sel)
+                if (!vid && ext !in IMG) c.showFile(f, ext in TXT)
+                else {
+                    val hit = th.cached(f)
+                    if (hit != null) c.showThumb(hit)
+                    else {
+                        c.waiting()
+                        th.async {
+                            val b = th.load(f, vid)
+                            runOnUiThread { if (c.tag == f.path) { if (b != null) c.showThumb(b) else c.showFile(f, false) } }
+                        }
+                    }
+                }
+                return c
+            }
+        }
+        gv.adapter = ad
+        gv.setOnItemClickListener { _, _, p, _ ->
+            val f = files[p]
+            if (editMode) toggle(f) else if (pickReq) pickTap(f) else openAny(f)
+        }
+        gv.setOnItemLongClickListener { _, v, p, _ ->
+            if (pendingShare == null && !pickReq) itemMenu(files[p], v, true)
+            true
+        }
+        histGrid = gv; histAdapter = ad
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(gv, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (pickReq) wrap.addView(pickBar(), -1, dp(52))
+        body.removeAllViews(); body.addView(wrap)
+        if (pos > 0) gv.setSelection(minOf(pos, files.size - 1))
+    }
+
     // ======================= DOSYA SEÇİCİ (sistem "Şuradan aç" listesinde Dosyalarım olarak görünür) =======================
     private var pickReq = false; private var pickMulti = false; private var pickMime: List<String> = emptyList()
     private var pickCountV: TextView? = null
-    private val REQ_GALLERY_PICK = 7001
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
-        super.onActivityResult(rc, res, data)
-        if (rc == REQ_GALLERY_PICK && res == RESULT_OK && data != null) { setResult(RESULT_OK, data); finish() }
-    }
 
     private fun handlePick(i: Intent?) {
         if (i == null || (i.action != Intent.ACTION_GET_CONTENT && i.action != Intent.ACTION_OPEN_DOCUMENT)) return
@@ -816,7 +917,7 @@ open class FilesActivity : Activity() {
         pickMime = m.filter { it != "*/*" }
         list = null; sel.clear(); editMode = false
         val last = File(prefs.getString("lastPick", null) ?: "")
-        browse(if (last.isDirectory) last else root)
+        if (startInHistory) openHistory() else browse(if (last.isDirectory) last else root)
     }
 
     private fun pickAllowed(f: File): Boolean {
@@ -849,21 +950,9 @@ open class FilesActivity : Activity() {
         val b = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(0xFF2A2A2A.toInt()); setPadding(dp(16), 0, dp(12), 0) }
         val t = tv(pickText(), 15f, Color.WHITE); pickCountV = t
         b.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        if (pickMime.isEmpty() || pickMime.any { it.startsWith("image/") || it.startsWith("video/") })
-            b.addView(tv(L("Galerim", "My Gallery"), 15f, 0xFF4FA3F0.toInt()).apply {
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setOnClickListener {
-                    // Sistem seçicisinin intent'i FORWARD_RESULT gibi bayraklar taşır (startActivityForResult'ta hata verir): bayraksız yeni intent kur
-                    val gi = Intent(this@FilesActivity, GalleryPickActivity::class.java).apply {
-                        action = intent.action
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = intent.type ?: "*/*"
-                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pickMulti)
-                        intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.let { putExtra(Intent.EXTRA_MIME_TYPES, it) }
-                    }
-                    try { startActivityForResult(gi, REQ_GALLERY_PICK) } catch (e: Exception) { Notice.show(this@FilesActivity, L("Galerim açılamadı", "Could not open My Gallery"), false) }
-                }
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        if (!inHistory) b.addView(tv(L("Geçmiş", "History"), 15f, 0xFF4FA3F0.toInt()).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8)); setOnClickListener { openHistory() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         if (pickMulti) b.addView(NoticeIcon(this, true).apply { contentDescription = L("Seç", "Select"); setOnClickListener { finishPick(sel.toList()) } }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
         return b
     }
@@ -965,6 +1054,7 @@ open class FilesActivity : Activity() {
             searchOpen -> closeSearch()
             pendingShare != null -> { val c = cur; if (c == null || c == root || c.parentFile?.canRead() != true) cancelShare() else browse(c.parentFile!!) }
             editMode -> { sel.clear(); editMode = false; refresh() }
+            inHistory -> if (startInHistory) { setResult(RESULT_CANCELED); finish() } else home()
             list != null -> { list = null; if (cur != null) refresh() else home() }
             cur != null -> { val c = cur!!; if (c == root || c.parentFile?.canRead() != true) home() else browse(c.parentFile!!) }
             else -> super.onBackPressed()

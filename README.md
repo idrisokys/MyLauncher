@@ -6,7 +6,7 @@ MyLauncher, Android telefonlar için bir başlatıcı uygulamadır. Uygulamanın
 
 - Notlarım: not ve link klasörü
 - Galerim
-- Dosyalarım
+- Dosyalarım (Geçmiş bölümüyle: cihazdaki gizli olmayan son 100 dosya, yeniden eskiye, satırda 3 önizleme)
 - Hızlı Paylaş
 
 Hızlı Paylaş, Plan (macOS) ve ATV Basic (Android TV) uygulamalarıyla aynı yerel ağ protokolünü kullanır.

@@ -9,6 +9,7 @@
     <string name="lbl_whatsapp_share">WhatsApp ile paylaş</string>
     <string name="lbl_edit_image">Resmi Editle</string>
     <string name="lbl_files">Dosyalarım</string>
+    <string name="lbl_history">Geçmiş</string>
     <string name="lbl_gallery">Galerim</string>
     <string name="lbl_share">Paylaş</string>
 </resources>

@@ -9,6 +9,7 @@
     <string name="lbl_whatsapp_share">Share via WhatsApp</string>
     <string name="lbl_edit_image">Edit image</string>
     <string name="lbl_files">My Files</string>
+    <string name="lbl_history">History</string>
     <string name="lbl_gallery">My Gallery</string>
     <string name="lbl_share">Share</string>
 </resources>

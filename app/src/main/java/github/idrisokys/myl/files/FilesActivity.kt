@@ -44,6 +44,8 @@ open class FilesActivity : Activity() {
     private var cur: File? = null; private var list: List<File>? = null; private var listTitle = ""
     private var editMode = false
     private var inHistory = false   // Geçmiş (son değişen 100 dosya) ızgarası açık
+    private var histRoot = false    // Geçmiş uygulamanın açılış ekranı olarak açıldı: geri tuşu uygulamayı kapatır
+    private lateinit var homeV: ImageView   // Geçmiş başlığının yerindeki Ana bellek simgesi (Dosyalarım ana ekranına döner)
     private lateinit var editV: ImageView   // sağ üstte seçim (düzenleme) modu düğmesi
     private lateinit var searchV: ImageView   // seçim düğmesinin solunda arama düğmesi
     private lateinit var searchBar: LinearLayout; private lateinit var searchEt: EditText
@@ -113,8 +115,14 @@ open class FilesActivity : Activity() {
                 setOnClickListener { runSearch(searchEt.text.toString()) }
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
         }
+        homeV = ImageView(this).apply {
+            setImageResource(R.drawable.ic_home); setPadding(dp(3), dp(3), dp(3), dp(3)); visibility = View.GONE
+            contentDescription = L("Dosyalarım ana ekranı", "My Files home")
+            setOnClickListener { home() }
+        }
         titleRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
+            addView(homeV, LinearLayout.LayoutParams(dp(40), dp(40)))
             addView(titleV, LinearLayout.LayoutParams(-2, -2)); addView(closeV, LinearLayout.LayoutParams(dp(40), dp(40)))
         }
         val center = FrameLayout(this).apply {
@@ -134,18 +142,31 @@ open class FilesActivity : Activity() {
             addView(col, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root); home()
+        val plain = s == null && isPlainLaunch(intent)   // paylaşma / dosya seçme / klasör isteği yok: varsayılan açılış
         if (s == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handleShare(intent)
         if (s == null) handlePick(intent)
         if (s == null && startInHistory && !inHistory) openHistory()
+        if (plain && !inHistory) { openHistory(); histRoot = true }
         if (s == null) openRequestedPath(intent)
+    }
+
+    /** Başlatıcıdan/kısayoldan düz açılış mı? Paylaşma, dosya seçme ya da klasör isteği varsa false. Geçmiş seçici alt sınıfı kendi akışını kullanır. */
+    private fun isPlainLaunch(i: Intent?): Boolean {
+        if (i == null || startInHistory) return false
+        return when (i.action) {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT -> false
+            else -> !i.hasExtra(EXTRA_PATH)
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val plain = isPlainLaunch(intent)
         handleShare(intent)
         handlePick(intent)
         openRequestedPath(intent)
+        if (plain) { home(); openHistory(); histRoot = true }   // önceki paylaşma/seçim durumu sıfırlanır
     }
 
     /** Başka bir bölümden (örn. ana ekran) istenen klasörü doğrudan açar. */
@@ -176,6 +197,9 @@ open class FilesActivity : Activity() {
 
     private fun chrome(t: String, crumbs: Boolean = false) {
         titleV.text = t
+        val histIcon = inHistory && !editMode && !crumbs   // Geçmiş ızgarasında başlık yazısı yerine Ana bellek simgesi
+        homeV.visibility = if (histIcon) View.VISIBLE else View.GONE
+        titleV.visibility = if (histIcon) View.GONE else View.VISIBLE
         titleRow.visibility = if (crumbs) View.GONE else View.VISIBLE
         closeV.visibility = if (editMode) View.VISIBLE else View.GONE
         crumbS.visibility = if (crumbs) View.VISIBLE else View.GONE
@@ -207,7 +231,7 @@ open class FilesActivity : Activity() {
 
     private fun home() {
         searchGen++; closeSearch(false)
-        cur = null; list = null; inHistory = false; histGen++; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
+        cur = null; list = null; inHistory = false; histRoot = false; histGen++; sel.clear(); editMode = false; picking = false; pendingShare = null; body.removeAllViews()
         chrome(L("Dosyalarım", "My Files"))
         val g = GridLayout(this).apply { columnCount = 3; setPadding(dp(6), dp(16), dp(6), dp(16)) }
         fun tile(ic: String, name: String, sub: String, click: () -> Unit, long: (() -> Unit)? = null, res: Drawable? = null, dashed: Boolean = false, big: Boolean = false) {
@@ -232,7 +256,7 @@ open class FilesActivity : Activity() {
             g.addView(t, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
         tile("", L("Ana bellek", "Internal storage"), "", { browse(root) }, null, getDrawable(R.drawable.ic_home))
-        tile("", L("Geçmiş", "History"), "", { openHistory() }, null, Icons.history())
+        tile("", L("Geçmiş", "History"), "", { openHistory() }, null, getDrawable(R.drawable.ic_history))
         tile("📥", L("İndirilenler", "Downloads"), "", { browse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)) }, null, Icons.folder())
         pinList().filter { it.exists() }.forEach { f ->
             tile("", f.name, "", {
@@ -258,7 +282,7 @@ open class FilesActivity : Activity() {
         refresh()
     }
 
-    private fun browse(d: File) { searchGen++; inHistory = false; histGen++; cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
+    private fun browse(d: File) { searchGen++; inHistory = false; histRoot = false; histGen++; cur = d; list = null; if (!(pickReq && pickMulti)) sel.clear(); editMode = false; refresh() }
 
     /** Açık klasörün Rust'tan gelen meta verisi (boyut/tarih/alt öğe sayısı); arama listelerinde null. */
     private var metaMap: Map<String, Native.Meta>? = null
@@ -505,17 +529,18 @@ open class FilesActivity : Activity() {
     private fun itemMenu(f: File, anchor: View, hist: Boolean = false) {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
-        // Sıra: Yeni klasör, Sil, Taşı, Servere Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
-        pm.menu.add(0, 10, -1, L("Klasörde göster", "Show in folder"))
-        if (!hist) pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
-        pm.menu.add(0, 3, 1, L("Sil", "Delete"))
-        pm.menu.add(0, 1, 2, L("Taşı", "Move"))
-        pm.menu.add(0, 9, 3, L("Servere Taşı", "Move to Server"))
-        pm.menu.add(0, 2, 4, L("Paylaş", "Share"))
-        pm.menu.add(0, 8, 5, "WhatsApp")
-        pm.menu.add(0, 7, 6, L("Ziple", "Zip"))
-        if (!hist) pm.menu.add(0, 5, 7, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
-        pm.menu.add(0, 6, 8, L("İğnele", "Pin to home"))
+        // Sıra: Dosya konumunu aç, Yeni klasör, Sil, Taşı, Servere Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
+        // DİKKAT: Android menüsü negatif sıra numarasını kabul etmez (IllegalArgumentException → çökme). Sıra numaraları 0 ve üstü olmalı.
+        pm.menu.add(0, 10, 0, L("Dosya konumunu aç", "Open file location"))
+        if (!hist) pm.menu.add(0, 4, 1, L("Yeni klasör", "New folder"))
+        pm.menu.add(0, 3, 2, L("Sil", "Delete"))
+        pm.menu.add(0, 1, 3, L("Taşı", "Move"))
+        pm.menu.add(0, 9, 4, L("Servere Taşı", "Move to Server"))
+        pm.menu.add(0, 2, 5, L("Paylaş", "Share"))
+        pm.menu.add(0, 8, 6, "WhatsApp")
+        pm.menu.add(0, 7, 7, L("Ziple", "Zip"))
+        if (!hist) pm.menu.add(0, 5, 8, if (targets.all { it.path in topPins() }) L("Sabiti kaldır", "Unpin") else L("Sabitle", "Pin"))
+        pm.menu.add(0, 6, 9, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 10 -> showInFolder(f)
@@ -534,7 +559,7 @@ open class FilesActivity : Activity() {
         pm.show()
     }
 
-    /** "Klasörde göster": öğenin bulunduğu klasörü açar. */
+    /** "Dosya konumunu aç": öğenin bulunduğu klasörü açar. */
     private fun showInFolder(f: File) {
         val d = f.parentFile
         if (d != null && d.isDirectory) browse(d)
@@ -826,7 +851,7 @@ open class FilesActivity : Activity() {
     /** Geçmiş: depolamanın tamamındaki gizli olmayan en son değişen 100 dosya, yeniden eskiye, satırda 3 küçük resim. */
     private fun openHistory() {
         searchGen++; closeSearch(false)
-        cur = null; list = null; inHistory = true; refreshGen++; editMode = false
+        cur = null; list = null; inHistory = true; histRoot = false; refreshGen++; editMode = false
         if (!(pickReq && pickMulti)) sel.clear()
         histFiles = emptyList(); histGrid = null; histAdapter = null
         refresh()
@@ -1066,7 +1091,7 @@ open class FilesActivity : Activity() {
             searchOpen -> closeSearch()
             pendingShare != null -> { val c = cur; if (c == null || c == root || c.parentFile?.canRead() != true) cancelShare() else browse(c.parentFile!!) }
             editMode -> { sel.clear(); editMode = false; refresh() }
-            inHistory -> if (startInHistory) { setResult(RESULT_CANCELED); finish() } else home()
+            inHistory -> if (startInHistory) { setResult(RESULT_CANCELED); finish() } else if (histRoot) finish() else home()
             list != null -> { list = null; if (cur != null) refresh() else home() }
             cur != null -> { val c = cur!!; if (c == root || c.parentFile?.canRead() != true) home() else browse(c.parentFile!!) }
             else -> super.onBackPressed()

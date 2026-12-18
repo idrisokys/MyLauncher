@@ -43,7 +43,7 @@ open class FilesActivity : Activity() {
     private lateinit var titleV: TextView; private lateinit var closeV: ImageView; private lateinit var titleRow: LinearLayout; private lateinit var body: FrameLayout; private lateinit var crumbS: HorizontalScrollView; private lateinit var crumbL: LinearLayout
     private var cur: File? = null; private var list: List<File>? = null; private var listTitle = ""
     private var editMode = false
-    private var inHistory = false   // Geçmiş (son değişen 100 dosya) ızgarası açık
+    private var inHistory = false   // Geçmiş (son değişen 33 dosya) ızgarası açık
     private var histRoot = false    // Geçmiş uygulamanın açılış ekranı olarak açıldı: geri tuşu uygulamayı kapatır
     private lateinit var homeV: ImageView   // Geçmiş başlığının yerindeki Ana bellek simgesi (Dosyalarım ana ekranına döner)
     private lateinit var editV: ImageView   // sağ üstte seçim (düzenleme) modu düğmesi
@@ -848,7 +848,7 @@ open class FilesActivity : Activity() {
     private var histGrid: GridView? = null
     private var histThumbs: HistThumbs? = null
 
-    /** Geçmiş: depolamanın tamamındaki gizli olmayan en son değişen 100 dosya, yeniden eskiye, satırda 3 küçük resim. */
+    /** Geçmiş: depolamanın tamamındaki gizli olmayan en son değişen 33 dosya, yeniden eskiye, satırda 3 küçük resim. */
     private fun openHistory() {
         searchGen++; closeSearch(false)
         cur = null; list = null; inHistory = true; histRoot = false; refreshGen++; editMode = false
@@ -872,7 +872,7 @@ open class FilesActivity : Activity() {
         Thread {
             // Tarama yalnızca Rust'ta (Native.recentFiles); kütüphane yoksa null döner
             val exts = if (pickReq && pickMime.isNotEmpty()) RecentFiles.allowedExts(pickMime) else null
-            val r = Native.recentFiles(root, 100, exts)
+            val r = Native.recentFiles(root, 33, exts)
             runOnUiThread {
                 if (gen != histGen || !inHistory || isFinishing || isDestroyed) return@runOnUiThread
                 if (r == null) { if (histFiles.isEmpty()) showHistMessage(L("Geçmiş taranamadı", "Could not scan history")); return@runOnUiThread }

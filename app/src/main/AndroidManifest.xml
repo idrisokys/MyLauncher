@@ -225,7 +225,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
-        <!-- Sistem dosya seçicisinde ("Şuradan aç:") "Geçmiş" olarak görünür: doğrudan son değişen 100 dosyanın ızgarasıyla açılır -->
+        <!-- Sistem dosya seçicisinde ("Şuradan aç:") "Geçmiş" olarak görünür: doğrudan son değişen 33 dosyanın ızgarasıyla açılır -->
         <activity
             android:name=".files.HistoryPickActivity"
             android:exported="true"

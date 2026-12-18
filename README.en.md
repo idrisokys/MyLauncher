@@ -6,7 +6,7 @@ MyLauncher is a launcher app for Android phones. The app has these functions:
 
 - My Notes: a folder for notes and links
 - My Gallery
-- My Files (with a History section: the last 100 non-hidden files on the device, newest first, 3 previews in each row)
+- My Files (with a History section: the last 33 non-hidden files on the device, newest first, 3 previews in each row)
 - Quick Share
 
 Quick Share uses the same local-network protocol as the Plan app (macOS) and the ATV Basic app (Android TV).

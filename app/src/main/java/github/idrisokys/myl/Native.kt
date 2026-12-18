@@ -20,6 +20,7 @@ object Native {
     @JvmStatic private external fun nVersion(): Int
     @JvmStatic private external fun nScanMedia(root: String, skip: String, exts: Array<String>): Array<String>?
     @JvmStatic private external fun nListDirMeta(dir: String): Array<String>?
+    @JvmStatic private external fun nRecentFiles(root: String, limit: Int, exts: Array<String>, filter: Boolean): Array<String>?
     @JvmStatic private external fun nWalkForSearch(root: String, query: String): Array<String>?
     @JvmStatic private external fun nSearchNotes(paths: Array<String>, query: String): Array<String>?
     @JvmStatic private external fun nUnzip(zip: String, dest: String): Int
@@ -45,6 +46,14 @@ object Native {
     /** Depolamadaki resim/video dosyaları (en yeni başta). [skip] klasörü atlanır, "." ile başlayanlar atlanır. */
     fun scanMedia(root: File, skip: File, exts: Set<String>): List<File>? = safe {
         nScanMedia(root.path, skip.path, exts.toTypedArray())?.map { File(it) }
+    }
+
+    /**
+     * Geçmiş: depolamadaki gizli olmayan en son değişen [limit] dosya (her biçim), en yeni başta.
+     * [exts] verilirse yalnızca bu uzantılar (küçük harf) alınır. Kütüphane yoksa/hata olursa null (yedek yok; Geçmiş boş mesaj gösterir).
+     */
+    fun recentFiles(root: File, limit: Int, exts: Set<String>?): List<File>? = safe {
+        nRecentFiles(root.path, limit, (exts ?: emptySet()).toTypedArray(), exts != null)?.map { File(it) }
     }
 
     class Meta(val name: String, val isDir: Boolean, val size: Long, val mtime: Long, val children: Int)

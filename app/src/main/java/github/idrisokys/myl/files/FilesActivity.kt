@@ -506,6 +506,7 @@ open class FilesActivity : Activity() {
         val targets = if (f in sel && sel.size > 1) sel.toList() else listOf(f)
         val pm = PopupMenu(this, anchor)
         // Sıra: Yeni klasör, Sil, Taşı, Servere Taşı, Paylaş, WhatsApp, Ziple, Sabitle, İğnele
+        pm.menu.add(0, 10, -1, L("Klasörde göster", "Show in folder"))
         if (!hist) pm.menu.add(0, 4, 0, L("Yeni klasör", "New folder"))
         pm.menu.add(0, 3, 1, L("Sil", "Delete"))
         pm.menu.add(0, 1, 2, L("Taşı", "Move"))
@@ -517,6 +518,7 @@ open class FilesActivity : Activity() {
         pm.menu.add(0, 6, 8, L("İğnele", "Pin to home"))
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
+                10 -> showInFolder(f)
                 5 -> toggleTopPin(targets)
                 6 -> pinToHome(targets)
                 7 -> zipItems(targets)
@@ -530,6 +532,13 @@ open class FilesActivity : Activity() {
             true
         }
         pm.show()
+    }
+
+    /** "Klasörde göster": öğenin bulunduğu klasörü açar. */
+    private fun showInFolder(f: File) {
+        val d = f.parentFile
+        if (d != null && d.isDirectory) browse(d)
+        else Notice.show(this, L("Klasör bulunamadı", "Folder not found"), false, error = true)
     }
 
     private fun moveItems(x: List<File>) {
@@ -836,9 +845,12 @@ open class FilesActivity : Activity() {
         // Seçim modu gibi hızlı yenilemelerde yeniden taranmaz; dosya silindiyse ya da 2 sn geçtiyse taranır
         if (keepScroll && !missing && shown.isNotEmpty() && System.currentTimeMillis() - histScanAt < 2000) return
         Thread {
-            val r = RecentFiles.scan(root, 100, { f -> !pickReq || pickAllowed(f) }) { gen != histGen || isFinishing || isDestroyed }
+            // Tarama yalnızca Rust'ta (Native.recentFiles); kütüphane yoksa null döner
+            val exts = if (pickReq && pickMime.isNotEmpty()) RecentFiles.allowedExts(pickMime) else null
+            val r = Native.recentFiles(root, 100, exts)
             runOnUiThread {
                 if (gen != histGen || !inHistory || isFinishing || isDestroyed) return@runOnUiThread
+                if (r == null) { if (histFiles.isEmpty()) showHistMessage(L("Geçmiş taranamadı", "Could not scan history")); return@runOnUiThread }
                 val same = histGrid?.isAttachedToWindow == true && r.map { it.path } == histFiles.map { it.path }
                 histFiles = r; histScanAt = System.currentTimeMillis()
                 if (r.isEmpty()) showHistMessage(L("Dosya yok", "No files"))

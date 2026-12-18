@@ -4,6 +4,7 @@
 mod archive;
 mod imaging;
 mod meta;
+mod recent;
 mod scan;
 mod search;
 mod share_jni;
@@ -40,6 +41,29 @@ pub extern "system" fn Java_github_idrisokys_myl_Native_nScanMedia<'l>(
         let sk = jstr(&mut env, &skip).unwrap_or_default();
         let ex: HashSet<String> = jstr_array(&mut env, &exts).into_iter().collect();
         let paths: Vec<String> = scan::scan_media(&r, &sk, &ex).into_iter().map(|f| f.path).collect();
+        to_jstr_array(&mut env, &paths)
+    })
+}
+
+/// Geçmiş taraması → gizli olmayan en son değişen [limit] dosya (her biçim), en yeni başta.
+/// [filter] true ise yalnızca [exts] uzantıları alınır (dosya seçici türü); false ise [exts] yok sayılır.
+#[no_mangle]
+pub extern "system" fn Java_github_idrisokys_myl_Native_nRecentFiles<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    root: JString<'l>,
+    limit: jint,
+    exts: JObjectArray<'l>,
+    filter: jboolean,
+) -> jobjectArray {
+    guard(null_mut(), || {
+        let r = match jstr(&mut env, &root) {
+            Some(s) => s,
+            None => return null_mut(),
+        };
+        let ex: HashSet<String> = jstr_array(&mut env, &exts).into_iter().map(|e| e.to_ascii_lowercase()).collect();
+        let f = if filter != 0 { Some(&ex) } else { None };
+        let paths: Vec<String> = recent::scan_recent(&r, limit.max(0) as usize, f).into_iter().map(|x| x.path).collect();
         to_jstr_array(&mut env, &paths)
     })
 }

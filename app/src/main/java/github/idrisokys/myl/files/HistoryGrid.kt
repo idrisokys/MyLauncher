@@ -19,56 +19,32 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import java.io.File
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
-import java.util.PriorityQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * "Geçmiş" bölümünün dosya taraması: depolamanın tamamını (hangi klasörde olduğuna bakmadan) gezer ve gizli olmayan
- * dosyalardan en son değiştirilen [limit] tanesini yeniden eskiye sıralı döndürür.
- * Gizli: adı nokta ile başlayan dosya ya da klasör (örn. .onemsiz, .thumbnails); gizli klasörlerin içine hiç girilmez.
- * Android/data ve Android/obb uygulamaların özel alanıdır, taranmaz.
+ * "Geçmiş" taraması yalnızca Rust'ta yapılır (`native/src/recent.rs`, `Native.recentFiles`).
+ * Burada yalnızca dosya seçici türlerini Rust'un süzebileceği uzantı kümesine çevirme kalır.
  */
 internal object RecentFiles {
-    fun scan(root: File, limit: Int, accept: (File) -> Boolean, cancelled: () -> Boolean): List<File> {
-        // En küçük tarihli öğe başta duran yığın: yalnızca en yeni [limit] öğe tutulur, bellek sabit kalır
-        val heap = PriorityQueue<Pair<File, Long>>(limit + 1, compareBy<Pair<File, Long>> { it.second })
-        val start = root.toPath()
-        val skipA = File(root, "Android/data").path; val skipB = File(root, "Android/obb").path
-        try {
-            Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
-                override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (cancelled()) return FileVisitResult.TERMINATE
-                    if (dir != start) {
-                        if (dir.fileName.toString().startsWith(".")) return FileVisitResult.SKIP_SUBTREE
-                        val p = dir.toString()
-                        if (p == skipA || p == skipB) return FileVisitResult.SKIP_SUBTREE
-                    }
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    if (attrs.isSymbolicLink || !attrs.isRegularFile) return FileVisitResult.CONTINUE
-                    if (file.fileName.toString().startsWith(".")) return FileVisitResult.CONTINUE
-                    val t = attrs.lastModifiedTime().toMillis()
-                    if (heap.size >= limit && t <= (heap.peek()?.second ?: Long.MIN_VALUE)) return FileVisitResult.CONTINUE
-                    val f = file.toFile()
-                    if (!accept(f)) return FileVisitResult.CONTINUE
-                    heap.add(f to t)
-                    if (heap.size > limit) heap.poll()
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun visitFileFailed(file: Path, exc: java.io.IOException?): FileVisitResult = FileVisitResult.CONTINUE
-            })
-        } catch (e: Exception) { }
-        return heap.sortedByDescending { it.second }.map { it.first }
+    /** Dosya seçici türleri için uzantı kümesi (Rust taraması uzantıyla süzer). Tür kısıtı yoksa null. */
+    fun allowedExts(mime: List<String>): Set<String>? {
+        if (mime.isEmpty()) return null
+        val mm = android.webkit.MimeTypeMap.getSingleton()
+        return KNOWN_EXTS.filter { e ->
+            val t = mm.getMimeTypeFromExtension(e) ?: return@filter false
+            mime.any { p -> if (p.endsWith("/*")) t.startsWith(p.dropLast(1)) else t == p }
+        }.toSet()
     }
+
+    private val KNOWN_EXTS = listOf(
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "svg", "tif", "tiff", "ico", "avif",
+        "mp4", "mkv", "avi", "mov", "webm", "3gp", "m4v", "mpg", "mpeg", "wmv", "flv", "ts",
+        "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "amr", "mid", "midi", "wma",
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "csv", "epub",
+        "txt", "md", "log", "json", "xml", "html", "htm", "ini", "conf", "cfg", "yml", "yaml", "js", "css", "kt", "java", "py", "sh", "srt", "vcf", "ics",
+        "zip", "rar", "7z", "tar", "gz", "apk"
+    )
 }
 
 /**
@@ -159,7 +135,7 @@ internal class HistCell(ctx: Context) : FrameLayout(ctx) {
     private val chk = ImageView(ctx).apply { setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = View.GONE }
 
     init {
-        setBackgroundColor(0xFF2A2A2A.toInt())
+        setBackgroundColor(0x4D2A2A2A)   // %70 şeffaf: dosya arka planı görünür
         addView(img, LayoutParams(-1, -1))
         addView(icon, LayoutParams(dp(48), dp(48), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = dp(20) })
         addView(label, LayoutParams(-1, -2, Gravity.BOTTOM))
